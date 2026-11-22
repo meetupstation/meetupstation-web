@@ -100,6 +100,9 @@ export async function meet(
 
         if (await room.waitForIceConnected(peer.peerConnection)) {
             pageElements.setPeerProgress(room.id, peerConnectionId, 4);
+            // this is relevant for guest
+            // because before this the transceivers were not ready
+            // as for the host, it is probably a duplicate action
             await room.setCameraTrack(room.cameraTrack);
             await room.setMicTrack(room.micTrack);
         }

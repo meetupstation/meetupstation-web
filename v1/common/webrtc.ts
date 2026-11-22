@@ -72,15 +72,15 @@ export class Room {
     }
 
     async setCameraTrack(cameraTrack: MediaStreamTrack | null): Promise<void> {
-        this.cameraTrack = cameraTrack;
+        this.cameraTrack = cameraTrack || createPlaceholderVideoTrack();
         for (const [_, peer] of this.peers) {
             const transceivers = peer.peerConnection.getTransceivers();
             for (const transceiver of transceivers) {
                 if (transceiver.receiver.track.kind === 'video' &&
-                    transceiver.sender.track != cameraTrack
+                    transceiver.sender.track != this.cameraTrack
                 ) {
                     try {
-                        await transceiver.sender.replaceTrack(cameraTrack);
+                        await transceiver.sender.replaceTrack(this.cameraTrack);
                     } catch (_) {}
                 }
             }
@@ -206,4 +206,26 @@ export class Room {
             throw new Error(`iceConnectionState: ${peerConnection.iceConnectionState} when expecting 'closed'`);
         }
     }
+}
+
+function createPlaceholderVideoTrack(): MediaStreamTrack {
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 180;
+    const context = canvas.getContext('2d')!;
+
+    const draw = () => {
+        context.fillStyle = '#f3f3f3';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.font = '96px sans-serif';
+        context.textAlign = 'center';
+        context.textBaseline = 'middle';
+        context.fillText('📡', canvas.width / 2, canvas.height / 2);
+
+        context.fillRect(0, 0, 1, 1);
+    };
+
+    draw();
+    const track = canvas.captureStream(2).getVideoTracks()[0];
+    return track;
 }

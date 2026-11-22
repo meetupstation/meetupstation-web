@@ -212,20 +212,31 @@ function createPlaceholderVideoTrack(): MediaStreamTrack {
     const canvas = document.createElement('canvas');
     canvas.width = 320;
     canvas.height = 180;
+    // // in the DOM but invisible; display:none can stop Safari from rendering it
+    // canvas.style.cssText =
+    //     'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0.01;pointer-events:none';
+    // document.body.appendChild(canvas);
+
     const context = canvas.getContext('2d')!;
 
     const draw = () => {
         context.fillStyle = '#f3f3f3';
         context.fillRect(0, 0, canvas.width, canvas.height);
+
         context.font = '96px sans-serif';
         context.textAlign = 'center';
         context.textBaseline = 'middle';
         context.fillText('📡', canvas.width / 2, canvas.height / 2);
-
-        context.fillRect(0, 0, 1, 1);
     };
 
     draw();
-    const track = canvas.captureStream(2).getVideoTracks()[0];
+    const track = canvas.captureStream().getVideoTracks()[0];
+    const timer = setInterval(draw, 500);
+
+    track.addEventListener('ended', () => {
+        clearInterval(timer);
+        canvas.remove();
+    });
+
     return track;
 }

@@ -103,8 +103,15 @@ export async function meet(
             // this is relevant for guest
             // because before this the transceivers were not ready
             // as for the host, it is probably a duplicate action
-            await room.setCameraTrack(room.cameraTrack);
-            await room.setMicTrack(room.micTrack);
+            if (room.placeholderVideoTrack) {
+                await room.setPlaceholderVideoTrack(room.placeholderVideoTrack);
+            }
+            if (room.cameraTrack) {
+                await room.setCameraTrack(room.cameraTrack);
+            }
+            if (room.micTrack) {
+                await room.setMicTrack(room.micTrack);
+            }
         }
 
         if (room.interruptMeet) {
@@ -142,7 +149,8 @@ async function listCameras(): Promise<MediaDeviceInfo[]> {
     return devices.filter(d => d.kind === 'videoinput' && d.deviceId);
 }
 
-export async function startCamera(roomId: number,
+export async function startCamera(
+    roomId: number,
     rooms: Map<string, webrtcElements.Room>) {
 
     const room = rooms.get(`${roomId}`);
@@ -173,7 +181,12 @@ export async function startCamera(roomId: number,
     const cameraTrack = stream.getVideoTracks()[0];
     room.cameraDeviceId = cameraTrack.getSettings().deviceId ?? '';
 
-    await room!.setCameraTrack(cameraTrack);
+    await room.setCameraTrack(cameraTrack);
+
+    if (room.placeholderVideoTrack) {
+        room.placeholderVideoTrack.stop();
+        room.placeholderVideoTrack = null;
+    }
 }
 
 export async function stopCamera(roomId: number,
@@ -186,7 +199,12 @@ export async function stopCamera(roomId: number,
 
     room.cameraTrack?.stop();
 
-    await room!.setCameraTrack(null);
+    if (room.micTrack) {
+        room.cameraTrack = null;
+        await room.setPlaceholderVideoTrack(webrtcElements.createPlaceholderVideoTrack());
+    } else {
+        await room.setCameraTrack(null);
+    }
 }
 
 export async function startMic(roomId: number,
@@ -201,7 +219,11 @@ export async function startMic(roomId: number,
 
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     const micTrack = stream.getAudioTracks()[0];
-    await room!.setMicTrack(micTrack);
+    await room.setMicTrack(micTrack);
+
+    if (!room.cameraTrack) {
+        await room.setPlaceholderVideoTrack(webrtcElements.createPlaceholderVideoTrack());
+    }
 }
 
 export async function stopMic(roomId: number,
@@ -215,12 +237,25 @@ export async function stopMic(roomId: number,
     room.micTrack?.stop();
 
     await room.setMicTrack(null);
+
+    if (!room.cameraTrack) {
+        await room.setPlaceholderVideoTrack(null);
+    }
 }
 
 export function closePeer(roomId: number,
     peerConnectionId: number,
     rooms: Map<string, webrtcElements.Room>) {
     const room = rooms.get(`${roomId}`)!;
+
+    room.placeholderVideoTrack?.stop();
+    room.cameraTrack?.stop();
+    room.micTrack?.stop();
+
+    room.setPlaceholderVideoTrack(null);
+    room.setCameraTrack(null);
+    room.setMicTrack(null);
+
     pageElements.closePeer(roomId, peerConnectionId);
     room.peers.get(peerConnectionId)!.peerConnection.close();
     room.peers.delete(peerConnectionId);

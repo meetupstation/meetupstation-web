@@ -21,6 +21,7 @@ export class Room {
     _peerConnectionId: number = 1;
 
     cameraDeviceId: string = '';
+    placeholderVideoTrack: MediaStreamTrack | null = null;
     cameraTrack: MediaStreamTrack | null = null;
     micTrack: MediaStreamTrack | null = null;
 
@@ -71,8 +72,24 @@ export class Room {
             });
     }
 
+    async setPlaceholderVideoTrack(placeholderVideoTrack: MediaStreamTrack | null): Promise<void> {
+        this.placeholderVideoTrack = placeholderVideoTrack;
+        for (const [_, peer] of this.peers) {
+            const transceivers = peer.peerConnection.getTransceivers();
+            for (const transceiver of transceivers) {
+                if (transceiver.receiver.track.kind === 'video' &&
+                    transceiver.sender.track != this.placeholderVideoTrack
+                ) {
+                    try {
+                        await transceiver.sender.replaceTrack(this.placeholderVideoTrack);
+                    } catch (_) {}
+                }
+            }
+        }
+    }
+
     async setCameraTrack(cameraTrack: MediaStreamTrack | null): Promise<void> {
-        this.cameraTrack = cameraTrack || createPlaceholderVideoTrack();
+        this.cameraTrack = cameraTrack;
         for (const [_, peer] of this.peers) {
             const transceivers = peer.peerConnection.getTransceivers();
             for (const transceiver of transceivers) {
@@ -208,7 +225,7 @@ export class Room {
     }
 }
 
-function createPlaceholderVideoTrack(): MediaStreamTrack {
+export function createPlaceholderVideoTrack(): MediaStreamTrack {
     const canvas = document.createElement('canvas');
     canvas.width = 320;
     canvas.height = 180;

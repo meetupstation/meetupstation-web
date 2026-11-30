@@ -59,8 +59,7 @@ export async function deleteRoom(
     const roomSignallingId = room.signalling.id;
 
     for (const [_,peer] of room.peers) {
-        pageElements.closePeer(roomId, peer.connectionId);
-        peer.peerConnection.close();
+        webrtc.closePeer(roomId, peer.connectionId, rooms);
     }
     room.peers.clear();
     rooms.delete(`${roomId}`);
@@ -134,6 +133,14 @@ export async function roomToggleMic(
         pageElements.setRoomMicChecked(roomId, !checked);
     }
 }
+
+document.getElementById("hostId")!.addEventListener("keydown", async function(event) {
+    if (event.key === "Enter") {
+        event.preventDefault();
+
+        await newRoom(rooms);
+    }
+});
 
 document.addEventListener('click', async (event) => {
     const settingsToggleElement = (event.target as HTMLInputElement).closest('input#settingsToggle') as HTMLInputElement;

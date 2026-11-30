@@ -2,7 +2,8 @@ html {
     font-size: 24px;
     --universalMargin: 0.2rem;
     --universalMarginEdge: 0.35rem;
-    --universalOpacity: 0.3;
+    --universalOpacityLow: 0.3;
+    --universalOpacityMid: 0.6;
     scroll-behavior: smooth;
     box-sizing: border-box;
 }
@@ -37,7 +38,7 @@ body {
     font-size: 1rem;
     margin: 0;
     padding: 0;
-    color: #333;
+    color: black;
     background-color: #f9f9f9;
 }
 
@@ -47,7 +48,7 @@ footer {
     margin: 0;
     padding: 0;
     background-color: #e8e8e8;
-    color: #333;
+    color: black;
     text-align: center;
 }
 
@@ -74,9 +75,6 @@ div.headerControls {
 
 div.headerControls * {
     margin: var(--universalMargin);
-    display: flex;
-    align-items: center;
-    width: 1rem;
 }
 
 div.headerControls input[type=checkbox]#settingsToggle {
@@ -87,12 +85,16 @@ div.headerControls input[type=checkbox]#settingsToggle {
 }
 
 div.headerControls input[type=checkbox]#settingsToggle:checked+label::before {
-    opacity: var(--universalOpacity);
+    opacity: var(--universalOpacityLow);
 }
-
 div.headerControls input[type=checkbox]#settingsToggle+label::before {
-    filter: grayscale(1) saturate(3);
-    content: "⚙";
+    content: "";
+    display: block;
+    width: 1rem;
+    height: 100%;
+    background-color: black;
+    mask: url("/icons/settings.svg") center / contain no-repeat;
+    -webkit-mask: url("/icons/settings.svg") center / contain no-repeat;
 }
 div.headerControls input[type=checkbox]#settingsToggle+label {
     margin-left: var(--universalMarginEdge);
@@ -104,15 +106,17 @@ div.headerControls button#newRoomButton {
     width: 0;
     display: none;
 }
-
 div.headerControls button#newRoomButton+label::before {
-    filter: grayscale(1) saturate(3);
-    font-size: 0.7rem;
-    content: "➕";
+    content: "";
+    display: block;
+    width: 1rem;
+    height: 100%;
+    background-color: black;
+    mask: url("/icons/phone.svg") center / contain no-repeat;
+    -webkit-mask: url("/icons/phone.svg") center / contain no-repeat;
 }
-
 div.headerControls button#newRoomButton:active+label {
-    opacity: calc(2*var(--universalOpacity));
+    opacity: var(--universalOpacityMid);
 }
 
 div.headerControls div#nextRoomId {
@@ -151,11 +155,10 @@ body input[type=radio].roomRadio:checked+div label.hostId::before {
 }
 
 body input[type=radio].roomRadio+div label.hostId::before {
-    filter: grayscale(1) saturate(3);
-    opacity: var(--universalOpacity);
+    opacity: var(--universalOpacityLow);
 }
 body input[type=radio].roomRadio+div label.hostId::before {
-    opacity: calc(2*var(--universalOpacity));
+    opacity: var(--universalOpacityMid);
 }
 
 div.roomControls {
@@ -165,9 +168,6 @@ div.roomControls {
 
 div.roomControls * {
     margin: var(--universalMargin);
-    display: flex;
-    align-items: center;
-    width: 1rem;
 }
 
 div.roomControls button.closeRoomButton {
@@ -178,17 +178,16 @@ div.roomControls button.closeRoomButton {
 }
 
 div.roomControls button.closeRoomButton+label::before {
-    filter: grayscale(1) saturate(3);
-    font-size: 0.7rem;
-    content: "❎";
+    content: "";
+    display: block;
+    width: 1rem;
+    height: 100%;
+    background-color: black;
+    mask: url("/icons/phone-off.svg") center / contain no-repeat;
+    -webkit-mask: url("/icons/phone-off.svg") center / contain no-repeat;
 }
-
 div.roomControls button.closeRoomButton:active+label::before {
-    opacity: calc(2*var(--universalOpacity));
-}
-
-div.roomControls button.closeRoomButton:disabled+label::before {
-    opacity: var(--universalOpacity);
+    opacity: var(--universalOpacityMid);
 }
 
 div.roomControls button.closeRoomButton+label {
@@ -203,22 +202,29 @@ div.roomControls input[type=checkbox].cameraToggle {
 }
 
 div.roomControls input[type=checkbox].cameraToggle+label::before {
-    filter: grayscale(1) saturate(3);
-    font-size: 0.7rem;
-    content: "🎦";
-    opacity: 1;
+    content: "";
+    display: block;
+    width: 1rem;
+    height: 100%;
+    background-color: black;
+    mask: url("/icons/video-off.svg") center / contain no-repeat;
+    -webkit-mask: url("/icons/video-off.svg") center / contain no-repeat;
 }
 
 div.roomControls input[type=checkbox].cameraToggle:not(:checked)+label::before {
-    opacity: calc(2*var(--universalOpacity));
+    content: "";
+    display: block;
+    width: 1rem;
+    height: 100%;
+    background-color: black;
+    mask: url("/icons/video.svg") center / contain no-repeat;
+    -webkit-mask: url("/icons/video.svg") center / contain no-repeat;
 }
-
 div.roomControls input[type=checkbox].cameraToggle:disabled+label::before {
-    opacity: var(--universalOpacity);
+    opacity: var(--universalOpacityLow);
 }
-
 div.roomControls input[type=checkbox].cameraToggle:active+label::before {
-    opacity: var(--universalOpacity);
+    opacity: var(--universalOpacityMid);
 }
 
 div.roomControls input[type=checkbox].micToggle {
@@ -229,22 +235,29 @@ div.roomControls input[type=checkbox].micToggle {
 }
 
 div.roomControls input[type=checkbox].micToggle+label::before {
-    filter: grayscale(1) saturate(3);
-    font-size: 0.7rem;
-    content: "🎧";
-    opacity: 1;
+    content: "";
+    display: block;
+    width: 1rem;
+    height: 1rem;
+    background-color: black;
+    mask: url("/icons/mic-off.svg") center / contain no-repeat;
+    -webkit-mask: url("/icons/mic-off.svg") center / contain no-repeat;
 }
 
 div.roomControls input[type=checkbox].micToggle:not(:checked)+label::before {
-    opacity: calc(2*var(--universalOpacity));
+    content: "";
+    display: block;
+    width: 1rem;
+    height: 1rem;
+    background-color: black;
+    mask: url("/icons/mic.svg") center / contain no-repeat;
+    -webkit-mask: url("/icons/mic.svg") center / contain no-repeat;
 }
-
 div.roomControls input[type=checkbox].micToggle:disabled+label::before {
-    opacity: var(--universalOpacity);
+    opacity: var(--universalOpacityLow);
 }
-
 div.roomControls input[type=checkbox].micToggle:active+label::before {
-    opacity: var(--universalOpacity);
+    opacity: var(--universalOpacityMid);
 }
 
 div.peers {
@@ -373,19 +386,28 @@ div.peerMedia input[type=checkbox].audioToggle+label::before {
     border: 0;
     border-radius: 50%;
 
-    filter: grayscale(1) saturate(3);
-    font-size: 0.7rem;
-    content: "🔊";
-    opacity: 1;
+    content: "";
+    display: block;
+    width: 1rem;
+    height: 1rem;
+    background-color: black;
+    mask: url("/icons/volume-2.svg") center / contain no-repeat;
+    -webkit-mask: url("/icons/volume-2.svg") center / contain no-repeat;
 }
 
 div.peerMedia input[type=checkbox].audioToggle:not(:checked)+label::before {
-    content: "🔈";
-    opacity: calc(2*var(--universalOpacity));
+    content: "";
+    display: block;
+    width: 1rem;
+    height: 1rem;
+    background-color: black;
+    mask: url("/icons/volume-x.svg") center / contain no-repeat;
+    -webkit-mask: url("/icons/volume-x.svg") center / contain no-repeat;
+    opacity: var(--universalOpacityLow);
 }
 
 div.peerMedia input[type=checkbox].audioToggle:active+label::before {
-    opacity: var(--universalOpacity);
+    opacity: var(--universalOpacityMid);
 }
 
 div.peerMedia button.videoPlayButton {
@@ -400,16 +422,18 @@ div.peerMedia button.videoPlayButton+label::before {
     right: 50%;
     bottom: 50%;
     z-index: 1;
-    filter: grayscale(1) saturate(3);
-    font-size: 0.7rem;
-    content: "▶️";
-    opacity: 1;
-}
 
+    content: "";
+    display: block;
+    width: 1rem;
+    height: 1rem;
+    background-color: black;
+    mask: url("/icons/play.svg") center / contain no-repeat;
+    -webkit-mask: url("/icons/play.svg") center / contain no-repeat;
+}
 div.peerMedia button.videoPlayButton:active+label::before {
-    opacity: calc(2*var(--universalOpacity));
+    opacity: var(--universalOpacityMid);
 }
-
 div.peerMedia button.videoPlayButton:disabled+label::before {
     opacity: 0;
     height: 0;

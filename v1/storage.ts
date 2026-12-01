@@ -193,7 +193,7 @@ export async function save(storage: Storage): Promise<void> {
     fragmentParams.set(parameterKey, encoded);
 
     try {
-        const newUrl = `${window.location.pathname}${window.location.search}#${fragmentParams.toString()}`;
+        const newUrl = `${window.location.pathname}#${fragmentParams.toString()}`;
         window.history.replaceState({}, '', newUrl);
     } catch (error) {
         console.error('while saving storage parameter:', error);

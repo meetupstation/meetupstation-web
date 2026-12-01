@@ -197,7 +197,7 @@ export class Room {
 
         const worker = !this.key ?
             null :
-            new Worker(new URL('./e2ee.ts', import.meta.url), { type: 'module' });
+            new Worker(new URL('./e2ee.js', import.meta.url), { type: 'module' });
 
         for (let echoStreamIndex = 0; echoStreamIndex != this.streamer.echoStreams.length; ++echoStreamIndex) {
             const echoStream = this.streamer.echoStreams[echoStreamIndex];

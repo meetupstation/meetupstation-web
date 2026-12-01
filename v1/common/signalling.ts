@@ -212,7 +212,7 @@ export class SignallingScope {
 
                 const worker = !this.key ?
                     null :
-                    new Worker(new URL('./e2ee.ts', import.meta.url), { type: 'module' });
+                    new Worker(new URL('./e2ee.js', import.meta.url), { type: 'module' });
 
                 for (const transceiver of peerConnection.getTransceivers()) {
                     const localStreamIndex = mapKindCounter[transceiver.receiver.track.kind];

@@ -9,7 +9,22 @@ export class Storage {
         iceServers: [],
         iceTransportPolicy: 'all'
     };
+    echoStreamsCount: number = 0;
+    e2eKey: string = '';
     signalServer: string = '';
+
+    async e2ekeyRaw(): Promise<CryptoKey|null> {
+        if (this.e2eKey) {
+            try {
+                return await stringToKey(this.e2eKey);
+            } catch (_) {
+                this.e2eKey = '';
+                return null;
+            }
+        } else {
+            return null;
+        }
+    }
 }
 
 const parameterKey: string = 'storage';
@@ -25,7 +40,7 @@ function encodeBase64Url(bytes: Uint8Array): string {
         .replace(/=+$/, '');
 }
 
-function decodeBase64Url(encoded: string): Uint8Array {
+function decodeBase64Url(encoded: string): Uint8Array<ArrayBuffer> {
     const base64 = encoded.replaceAll('-', '+').replaceAll('_', '/');
     const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='));
     return Uint8Array.from(binary, (char) => char.charCodeAt(0));
@@ -114,6 +129,14 @@ export function loadSerialized(serialized: string): Storage {
         }
     }
 
+    if (parsed.echoStreamsCount && typeof(parsed.echoStreamsCount) === 'number') {
+        storage.echoStreamsCount = Math.max(0, Number.parseInt(parsed.echoStreamsCount));
+    }
+
+    if (parsed.e2eKey && typeof(parsed.e2eKey) === 'string') {
+        storage.e2eKey = parsed.e2eKey;
+    }
+
     if (parsed.signalServer && typeof(parsed.signalServer) === 'string') {
         storage.signalServer = parsed.signalServer;
     }
@@ -121,10 +144,11 @@ export function loadSerialized(serialized: string): Storage {
     return storage;
 }
 
-export function load(): Storage {
+export async function load(): Promise<Storage> {
     const storage: Storage = new Storage();
     const queryParams = new URLSearchParams(window.location.search);
-    const storageParameter = queryParams.get(parameterKey);
+    const fragmentParams = new URLSearchParams(window.location.hash.slice(1));
+    const storageParameter = fragmentParams.get(parameterKey) ?? queryParams.get(parameterKey);
 
     if (storageParameter) {
         try {
@@ -135,6 +159,13 @@ export function load(): Storage {
             console.error('while parsing storage parameter:', error);
             throw error;
         }
+    } else {
+        const key = await crypto.subtle.generateKey(
+            { name: 'AES-GCM', length: 128 },
+            true,
+            ['encrypt', 'decrypt']);
+        storage.e2eKey = await keyToString(key);
+        storage.e2eKey = '';
     }
 
     return storage;
@@ -145,18 +176,36 @@ export function saveSerialize(storage: Storage): string {
     return jsonString;
 }
 
-export function save(storage: Storage): void {
+export async function save(storage: Storage): Promise<void> {
     // const encoded = new TextEncoder().encode(saveSerialize(storage)).toBase64({ alphabet: 'base64url', omitPadding: true });
+    try {
+        await storage.e2ekeyRaw();
+    } catch (_) {
+        storage.e2eKey = '';
+    }
     const encoded = encodeBase64Url(new TextEncoder().encode(saveSerialize(storage)));
 
-    const queryParams = new URLSearchParams(window.location.search);
-    queryParams.set(parameterKey, encoded);
+    const fragmentParams = new URLSearchParams(window.location.hash.slice(1));
+    fragmentParams.set(parameterKey, encoded);
 
     try {
-        const newUrl = `${window.location.pathname}?${queryParams.toString()}${window.location.hash}`;
+        const newUrl = `${window.location.pathname}${window.location.search}#${fragmentParams.toString()}`;
         window.history.replaceState({}, '', newUrl);
     } catch (error) {
         console.error('while saving storage parameter:', error);
         throw error;
     }
+}
+
+async function keyToString(key: CryptoKey): Promise<string> {
+    return encodeBase64Url(new Uint8Array(await crypto.subtle.exportKey('raw', key)));
+}
+
+async function stringToKey(key: string): Promise<CryptoKey> {
+    return crypto.subtle.importKey(
+        'raw',
+        decodeBase64Url(key),
+        { name: 'AES-GCM' },
+        false,
+        ['encrypt', 'decrypt']);
 }

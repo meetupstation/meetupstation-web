@@ -11,11 +11,15 @@ export async function newRoom(rooms: Map<string, webrtcElements.Room>): Promise<
     ++nextRoomId;
 
     const hostId = pageElements.getHostId();
-    const storage = storageController.load();
+    const storage = await storageController.load();
 
     rooms.set(
         `${roomId}`,
-        new webrtcElements.Room(roomId, hostId, storage.signalServer)
+        new webrtcElements.Room(roomId,
+            hostId,
+            storage.signalServer,
+            storage.echoStreamsCount,
+            await storage.e2ekeyRaw())
     );
 
     pageElements.newRoom(roomId);
@@ -62,6 +66,15 @@ export async function deleteRoom(
         webrtc.closePeer(roomId, peer.connectionId, rooms);
     }
     room.peers.clear();
+
+    room.placeholderVideoTrack?.stop();
+    room.cameraTrack?.stop();
+    room.micTrack?.stop();
+
+    room.setPlaceholderVideoTrack(null);
+    room.setCameraTrack(null);
+    room.setMicTrack(null);
+
     rooms.delete(`${roomId}`);
 
     pageElements.deleteRoom(roomId);
@@ -76,16 +89,16 @@ export async function deleteRoom(
     })();
 
     if (deleteFromStorage) {
-        const storage = storageController.load();
+        const storage = await storageController.load();
         delete storage.rooms[roomSignallingId];
-        storageController.save(storage);
+        await storageController.save(storage);
     }
 }
 
-export function settingsToggle(self: HTMLInputElement): void {
+export async function settingsToggle(self: HTMLInputElement): Promise<void> {
     if (self.checked) {
         try {
-            const storage = storageController.load();
+            const storage = await storageController.load();
             pageElements.setSettings(storageController.saveSerialize(storage));
         } catch (error) {
             console.error('while loading settings:', error);
@@ -94,7 +107,7 @@ export function settingsToggle(self: HTMLInputElement): void {
     } else {
         try {
             const storage = storageController.loadSerialized(pageElements.getSettings());
-            storageController.save(storage);
+            await storageController.save(storage);
         } catch (error) {
             console.error('while loading settings:', error);
             self.checked = true;
@@ -134,8 +147,8 @@ export async function roomToggleMic(
     }
 }
 
-document.getElementById("hostId")!.addEventListener("keydown", async function(event) {
-    if (event.key === "Enter") {
+document.getElementById('hostId')!.addEventListener('keydown', async function(event) {
+    if (event.key === 'Enter') {
         event.preventDefault();
 
         await newRoom(rooms);
@@ -145,7 +158,7 @@ document.getElementById("hostId")!.addEventListener("keydown", async function(ev
 document.addEventListener('click', async (event) => {
     const settingsToggleElement = (event.target as HTMLInputElement).closest('input#settingsToggle') as HTMLInputElement;
     if (settingsToggleElement) {
-        settingsToggle(settingsToggleElement);
+        await settingsToggle(settingsToggleElement);
         return;
     }
     const newRoomButton = (event.target as HTMLButtonElement).closest('button#newRoomButton');
@@ -155,7 +168,7 @@ document.addEventListener('click', async (event) => {
     }
     const cameraToggle = (event.target as HTMLInputElement).closest('input.cameraToggle') as HTMLInputElement;
     if (cameraToggle) {
-        const storage = storageController.load();
+        const storage = await storageController.load();
         const roomId = getComputedStyle(cameraToggle).getPropertyValue('--vroomid').trim();
         const roomIdNum = Number.parseInt(roomId);
         const storageRoom = storage.rooms[pageElements.getRoomHostId(roomIdNum)];
@@ -163,12 +176,12 @@ document.addEventListener('click', async (event) => {
             await roomToggleCamera(roomIdNum);
             storageRoom.camera = !storageRoom.camera;
         }
-        storageController.save(storage);
+        await storageController.save(storage);
         return;
     }
     const micToggle = (event.target as HTMLInputElement).closest('input.micToggle') as HTMLInputElement;
     if (micToggle) {
-        const storage = storageController.load();
+        const storage = await storageController.load();
         const roomId = getComputedStyle(micToggle).getPropertyValue('--vroomid').trim();
         const roomIdNum = Number.parseInt(roomId);
         const storageRoom = storage.rooms[pageElements.getRoomHostId(roomIdNum)];
@@ -176,7 +189,7 @@ document.addEventListener('click', async (event) => {
             await roomToggleMic(roomIdNum);
             storageRoom.microphone = !storageRoom.microphone;
         }
-        storageController.save(storage);
+        await storageController.save(storage);
         return;
     }
     const closeRoomButton = (event.target as HTMLButtonElement).closest('button.closeRoomButton');
@@ -214,10 +227,14 @@ document.addEventListener('click', async (event) => {
     }
 });
 
-const storage = storageController.load();
-storageController.save(storage);
+async function main(): Promise<void> {
+    const storage = await storageController.load();
+    await storageController.save(storage);
 
-for (const room in storage.rooms) {
-    pageElements.setHostId(room);
-    newRoom(rooms); // don't await, let continue to next rooms if any
+    for (const room in storage.rooms) {
+        pageElements.setHostId(room);
+        newRoom(rooms); // don't await, let continue to next rooms if any
+    }
 }
+
+main();

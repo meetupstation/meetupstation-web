@@ -1,5 +1,119 @@
 import * as signalling from './signalling.js';
 
+
+export class EchoStream {
+    remoteStreamId: string = '';
+    remotePeerConnection: RTCPeerConnection|null = null;
+    remoteTracks: (MediaStreamTrack|null)[] = [null, null];
+}
+
+export class Streamer {
+    echoStreams: EchoStream[]; // size: echo streams
+
+    constructor(echoStreamCount: number) {
+        this.echoStreams = Array.from(
+            {length: echoStreamCount},
+            () => new EchoStream()
+        );
+    }
+
+    find(streamId: string): number {
+        let index = 0;
+        for (; index != this.echoStreams.length; ++index) {
+            if (this.echoStreams[index].remoteStreamId === streamId) {
+                break;
+            }
+        }
+        return index;
+    }
+
+    bind(remoteTrack: MediaStreamTrack,
+        remoteStream: MediaStream,
+        remotePeerConnection: RTCPeerConnection): number {
+        const streamId = remoteStream.id;
+
+        let echoStreamIndex = this.find(streamId);
+        if (echoStreamIndex === this.echoStreams.length) {
+            echoStreamIndex = (function(streamId: string, echoStreams: EchoStream[]) {
+                let index = 0;
+                for (; index != echoStreams.length; ++index) {
+                    if (echoStreams[index].remoteStreamId === '') {
+                        echoStreams[index].remoteStreamId = streamId;
+                        break;
+                    }
+                }
+                return index;
+            })(streamId, this.echoStreams);
+        }
+        if (echoStreamIndex === this.echoStreams.length) {
+            throw new Error('all echo tracks are busy');
+        }
+        const trackIndexMap: Record<string, number> = {
+            video: 0,
+            audio: 1
+        };
+        const trackIndex = trackIndexMap[remoteTrack.kind];
+
+        this.echoStreams[echoStreamIndex].remoteTracks[trackIndex] = remoteTrack;
+        this.echoStreams[echoStreamIndex].remotePeerConnection = remotePeerConnection;
+
+        return echoStreamIndex;
+    }
+
+    unbind(remoteTrack: MediaStreamTrack | null,
+        remotePeerConnection: RTCPeerConnection) {
+
+        if (remoteTrack === null) {
+            return;
+        }
+
+        const trackIndexMap: Record<string, number> = {
+            video: 0,
+            audio: 1
+        };
+        const trackIndex = trackIndexMap[remoteTrack.kind];
+
+        const echoStreamIndex = (function(echoStreams: EchoStream[], remoteTrack: MediaStreamTrack, remotePeerConnection: RTCPeerConnection) {
+            let index = 0;
+            for (; index != echoStreams.length; ++index) {
+                if (echoStreams[index].remotePeerConnection === remotePeerConnection &&
+                    echoStreams[index].remoteTracks.some(function (item) {
+                        return item === remoteTrack;
+                    })) {
+                    break;
+                }
+            }
+            return index;
+        })(this.echoStreams, remoteTrack, remotePeerConnection);
+
+        if (echoStreamIndex === this.echoStreams.length) {
+            return;
+        }
+
+        this.echoStreams[echoStreamIndex].remoteTracks[trackIndex] = null;
+        let allClosed = true;
+        for (let trackIndex = 0; trackIndex != this.echoStreams[echoStreamIndex].remoteTracks.length; ++trackIndex) {
+            if (this.echoStreams[echoStreamIndex].remoteTracks[trackIndex] !== null) {
+                allClosed = false;
+                break;
+            }
+        }
+
+        if (allClosed) {
+            this.echoStreams[echoStreamIndex].remotePeerConnection = null;
+            this.echoStreams[echoStreamIndex].remoteStreamId = '';
+        }
+    }
+
+    onClosePeer(peerConnection: RTCPeerConnection) {
+        const transceivers = peerConnection.getTransceivers();
+        for (let index = 0; index != transceivers.length; ++index) {
+            const transceiver = transceivers[index];
+            this.unbind(transceiver.sender.track, peerConnection);
+        }
+    }
+}
+
 export class Peer {
     peerConnection: RTCPeerConnection;
     connectionId: number;
@@ -25,11 +139,20 @@ export class Room {
     cameraTrack: MediaStreamTrack | null = null;
     micTrack: MediaStreamTrack | null = null;
 
+    ownStreamCount: number = 1;
+    streamer: Streamer;
+
+    key: CryptoKey | null = null;
+
     constructor(id: number,
         hostId: string,
-        server: string) {
+        server: string,
+        echoStreamCount: number,
+        key: CryptoKey | null) {
         this.id = id;
-        this.signalling = new signalling.SignallingScope(hostId, server);
+        this.signalling = new signalling.SignallingScope(hostId, server, this.ownStreamCount, key);
+        this.streamer = new Streamer(echoStreamCount);
+        this.key = key;
     }
 
     getPeer(peerConnectionId: number) : Peer {
@@ -59,27 +182,170 @@ export class Room {
     }
 
     async setupTracksAndDataHandlers(peerConnection: RTCPeerConnection): Promise<void> {
-        const localStream = new MediaStream();
-        peerConnection.addTransceiver('audio',
-            {
-                direction: 'sendrecv',
-                streams: [localStream]
-            });
-        peerConnection.addTransceiver('video',
-            {
-                direction:'sendrecv',
-                streams: [localStream]
-            });
+        // const videoCodecPreferences = [{
+        //     mimeType: 'video/H264',
+        //     clockRate: 90000,
+        //     sdpFmtpLine: 'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e032'
+        // }];
+        // const audioCodecPreferences =
+        // [{
+        //     mimeType: 'audio/opus',
+        //     clockRate: 48000,
+        //     channels: 2,
+        //     sdpFmtpLine: 'minptime=10;useinbandfec=1' }
+        // ];
+
+        const worker = !this.key ?
+            null :
+            new Worker(new URL('./e2ee.ts', import.meta.url), { type: 'module' });
+
+        for (let echoStreamIndex = 0; echoStreamIndex != this.streamer.echoStreams.length; ++echoStreamIndex) {
+            const echoStream = this.streamer.echoStreams[echoStreamIndex];
+            const localStream = new MediaStream();
+            const vt = peerConnection.addTransceiver(echoStream.remoteTracks[0] ?? 'video',
+                {
+                    direction:'sendrecv',
+                    streams: [localStream]
+                });
+            vt.setCodecPreferences(
+                RTCRtpReceiver.getCapabilities('video')!.codecs.filter(function (codec) {
+                    return codec.mimeType === 'video/H264' &&
+                    codec.clockRate === 90000 &&
+                    codec.sdpFmtpLine?.includes('packetization-mode=1') &&
+                    codec.sdpFmtpLine?.includes('profile-level-id=42e0');
+                })
+            );
+            const at = peerConnection.addTransceiver(echoStream.remoteTracks[1] ?? 'audio',
+                {
+                    direction: 'sendrecv',
+                    streams: [localStream]
+                });
+            at.setCodecPreferences(
+                RTCRtpReceiver.getCapabilities('audio')!.codecs.filter(function (codec) {
+                    return codec.mimeType === 'audio/opus' &&
+                    codec.channels === 2 &&
+                    codec.clockRate === 48000 &&
+                    codec.sdpFmtpLine?.includes('minptime=10') &&
+                    codec.sdpFmtpLine?.includes('useinbandfec=1');
+                }));
+
+            if (this.key) {
+                at.sender.transform = new RTCRtpScriptTransform(worker!,
+                    {
+                        operation: 'encrypt',
+                        key: this.key
+                    });
+                at.receiver.transform = new RTCRtpScriptTransform(worker!,
+                    {
+                        operation: 'decrypt',
+                        key: this.key
+                    });
+                vt.sender.transform = new RTCRtpScriptTransform(worker!,
+                    {
+                        operation: 'encrypt',
+                        key: this.key
+                    });
+                vt.receiver.transform = new RTCRtpScriptTransform(worker!,
+                    {
+                        operation: 'decrypt',
+                        key: this.key
+                    });
+            }
+        }
+        for (let index = 0; index != this.ownStreamCount; ++index) {
+            const localStream = new MediaStream();
+            const vt = peerConnection.addTransceiver('video',
+                {
+                    direction:'sendrecv',
+                    streams: [localStream]
+                });
+            const at = peerConnection.addTransceiver('audio',
+                {
+                    direction: 'sendrecv',
+                    streams: [localStream]
+                });
+            if (this.key) {
+                at.sender.transform = new RTCRtpScriptTransform(worker!,
+                    {
+                        operation: 'encrypt',
+                        key: this.key
+                    });
+                at.receiver.transform = new RTCRtpScriptTransform(worker!,
+                    {
+                        operation: 'decrypt',
+                        key: this.key
+                    });
+                vt.sender.transform = new RTCRtpScriptTransform(worker!,
+                    {
+                        operation: 'encrypt',
+                        key: this.key
+                    });
+                vt.receiver.transform = new RTCRtpScriptTransform(worker!,
+                    {
+                        operation: 'decrypt',
+                        key: this.key
+                    });
+            }
+        }
     }
+
+    async setEchoTrack(remoteTrack: MediaStreamTrack,
+        echoStreamIndex: number,
+        peerConnection: RTCPeerConnection): Promise<void> {
+
+        if (this.meetingType === signalling.MeetingType.GUEST) {
+            return;
+        }
+
+        const trackIndexMap: Record<string, number> = {
+            video: 0,
+            audio: 1
+        };
+        const trackIndex = trackIndexMap[remoteTrack.kind];
+
+        for (const [_, peer] of this.peers) {
+            const transceivers = peer.peerConnection.getTransceivers();
+            try {
+                if (peerConnection !== peer.peerConnection) {
+                    await transceivers[2 * echoStreamIndex + trackIndex].sender.replaceTrack(remoteTrack);
+                } else {
+                    await transceivers[2 * echoStreamIndex + trackIndex].sender.replaceTrack(null);
+                }
+            } catch (_) {}
+        }
+    }
+
+    // async resetEchoTrack(echoStreamIndex: number): Promise<void> {
+    //     if (this.meetingType === signalling.MeetingType.GUEST) {
+    //         return;
+    //     }
+
+    //     for (const [_, peer] of this.peers) {
+    //         const transceivers = peer.peerConnection.getTransceivers();
+    //         try {
+    //                 await transceivers[2 * echoStreamIndex + 0].sender.replaceTrack(null);
+    //                 await transceivers[2 * echoStreamIndex + 1].sender.replaceTrack(null);
+    //         } catch (_) {}
+    //     }
+    // }
 
     async setPlaceholderVideoTrack(placeholderVideoTrack: MediaStreamTrack | null): Promise<void> {
         this.placeholderVideoTrack = placeholderVideoTrack;
         for (const [_, peer] of this.peers) {
+            let skipEchoStreamCount = this.meetingType === signalling.MeetingType.GUEST ?
+                0 :
+                this.streamer.echoStreams.length;
+
             const transceivers = peer.peerConnection.getTransceivers();
             for (const transceiver of transceivers) {
-                if (transceiver.receiver.track.kind === 'video' &&
-                    transceiver.sender.track != this.placeholderVideoTrack
-                ) {
+                if (transceiver.receiver.track.kind === 'video') {
+                    if (skipEchoStreamCount > 0) {
+                        --skipEchoStreamCount;
+                        continue;
+                    }
+                    if (transceiver.sender.track === this.placeholderVideoTrack) {
+                        continue;
+                    }
                     try {
                         await transceiver.sender.replaceTrack(this.placeholderVideoTrack);
                     } catch (_) {}
@@ -91,11 +357,20 @@ export class Room {
     async setCameraTrack(cameraTrack: MediaStreamTrack | null): Promise<void> {
         this.cameraTrack = cameraTrack;
         for (const [_, peer] of this.peers) {
+            let skipEchoStreamCount = this.meetingType === signalling.MeetingType.GUEST ?
+                0 :
+                this.streamer.echoStreams.length;
+
             const transceivers = peer.peerConnection.getTransceivers();
             for (const transceiver of transceivers) {
-                if (transceiver.receiver.track.kind === 'video' &&
-                    transceiver.sender.track != this.cameraTrack
-                ) {
+                if (transceiver.receiver.track.kind === 'video') {
+                    if (skipEchoStreamCount > 0) {
+                        --skipEchoStreamCount;
+                        continue;
+                    }
+                    if (transceiver.sender.track === this.cameraTrack) {
+                        continue;
+                    }
                     try {
                         await transceiver.sender.replaceTrack(this.cameraTrack);
                     } catch (_) {}
@@ -107,13 +382,22 @@ export class Room {
     async setMicTrack(micTrack: MediaStreamTrack | null): Promise<void> {
         this.micTrack = micTrack;
         for (const [_, peer] of this.peers) {
+            let skipEchoStreamCount = this.meetingType === signalling.MeetingType.GUEST ?
+                0 :
+                this.streamer.echoStreams.length;
+
             const transceivers = peer.peerConnection.getTransceivers();
             for (const transceiver of transceivers) {
-                if (transceiver.receiver.track.kind === 'audio' &&
-                    transceiver.sender.track != micTrack
-                ) {
+                if (transceiver.receiver.track.kind === 'audio') {
+                    if (skipEchoStreamCount > 0) {
+                        --skipEchoStreamCount;
+                        continue;
+                    }
+                    if (transceiver.sender.track === this.micTrack) {
+                        continue;
+                    }
                     try {
-                        await transceiver.sender.replaceTrack(micTrack);
+                        await transceiver.sender.replaceTrack(this.micTrack);
                     } catch (_) {}
                 }
             }

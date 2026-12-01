@@ -41,8 +41,7 @@ export async function meet(
         const peerConnectionId = room.getAndUpdatePeerConnectionId();
 
         if (room.signalling.accessKey) {
-            if (room.meetingType &&
-            room.meetingType === signalling.MeetingType.GUEST) {
+            if (room.meetingType === signalling.MeetingType.GUEST) {
                 room.signalling.accessKey = '';
             }
         } else if (room.meetingType !== signalling.MeetingType.GUEST) {
@@ -71,6 +70,14 @@ export async function meet(
                 await pageElements.mediaPlayVideo(room.id, peerConnectionId, stream.id);
             });
 
+            try {
+                const echoStreamIndex = room.streamer.bind(track, stream, peer.peerConnection);
+                await room.setEchoTrack(track, echoStreamIndex, peer.peerConnection);
+            } catch (error) {
+                room.streamer.unbind(track, peer.peerConnection);
+                console.error('ontrack():', error);
+            }
+
         // track.addEventListener('unmute', () =>
         //     pageElements.setRemoteVisible(this.id, peerConnectionId, track.kind, true));
         // track.addEventListener('mute', () =>
@@ -87,13 +94,13 @@ export async function meet(
 
         await room.ifHostPrepareOffer(peer.peerConnection);
 
-        const storage = storageController.load();
+        const storage = await storageController.load();
         if (!storage.rooms[room.signalling.id]) {
             storage.rooms[room.signalling.id] = {
                 camera: room.cameraTrack != null,
                 microphone: room.micTrack != null
             };
-            storageController.save(storage);
+            await storageController.save(storage);
         };
         pageElements.setRoomHostId(room.id, room.signalling.id);
         pageElements.setRoomMediaControlEnabled(room.id, true);
@@ -248,15 +255,10 @@ export function closePeer(roomId: number,
     rooms: Map<string, webrtcElements.Room>) {
     const room = rooms.get(`${roomId}`)!;
 
-    room.placeholderVideoTrack?.stop();
-    room.cameraTrack?.stop();
-    room.micTrack?.stop();
-
-    room.setPlaceholderVideoTrack(null);
-    room.setCameraTrack(null);
-    room.setMicTrack(null);
+    const peerConnection = room.peers.get(peerConnectionId)!.peerConnection;
+    room.streamer.onClosePeer(peerConnection);
 
     pageElements.closePeer(roomId, peerConnectionId);
-    room.peers.get(peerConnectionId)!.peerConnection.close();
+    peerConnection.close();
     room.peers.delete(peerConnectionId);
 }

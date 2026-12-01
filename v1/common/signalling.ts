@@ -14,10 +14,18 @@ export class SignallingScope {
     remoteSessionDescription: string = '';
     remoteCandidates: string[] = [];
 
-    constructor(id: string, server: string) {
+    streamCount: number;
+    key: CryptoKey | null = null;
+
+    constructor(id: string,
+        server: string,
+        streamCount: number,
+        key: CryptoKey | null) {
         this.id = id;
         this.accessKey = '';
         this.server = server;
+        this.streamCount = streamCount;
+        this.key = key;
     }
 
     restart() {
@@ -193,23 +201,40 @@ export class SignallingScope {
                     JSON.parse(atob(remoteSessionDescription))
                 );
 
-                const localStream = new MediaStream();
-                const mapKindCounter : {
-                    [kind: string]: {
-                        count: number
-                    }
-                } = Object.create(null);
+                const localStreams = Array.from(
+                    {length: this.streamCount},
+                    () => new MediaStream()
+                );
+                const mapKindCounter: Record<string, number> = {
+                    video: 0,
+                    audio: 0
+                };
+
+                const worker = !this.key ?
+                    null :
+                    new Worker(new URL('./e2ee.ts', import.meta.url), { type: 'module' });
 
                 for (const transceiver of peerConnection.getTransceivers()) {
-                    if (!mapKindCounter[transceiver.receiver.track.kind]) {
-                        mapKindCounter[transceiver.receiver.track.kind] = {
-                            count: 1
-                        };
-                    } else {
+                    const localStreamIndex = mapKindCounter[transceiver.receiver.track.kind];
+                    if (localStreamIndex == localStreams.length) {
                         continue;
                     }
                     transceiver.direction = 'sendrecv';
-                    transceiver.sender.setStreams(localStream);
+                    transceiver.sender.setStreams(localStreams[localStreamIndex]);
+                    if (this.key) {
+                        transceiver.sender.transform = new RTCRtpScriptTransform(worker!,
+                            {
+                                operation: 'encrypt',
+                                key: this.key
+                            });
+                        transceiver.receiver.transform = new RTCRtpScriptTransform(worker!,
+                            {
+                                operation: 'decrypt',
+                                key: this.key
+                            });
+                    }
+
+                    mapKindCounter[transceiver.receiver.track.kind]++;
                 }
 
                 const answerDescription = await peerConnection.createAnswer();

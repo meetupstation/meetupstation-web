@@ -1,4 +1,5 @@
 package-lock.json
+v1/common/e2ee.js
 v1/common/page.js
 v1/common/signalling.js
 v1/common/webrtc.js

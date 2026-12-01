@@ -160,12 +160,12 @@ export async function load(): Promise<Storage> {
             throw error;
         }
     } else {
-        const key = await crypto.subtle.generateKey(
-            { name: 'AES-GCM', length: 128 },
-            true,
-            ['encrypt', 'decrypt']);
-        storage.e2eKey = await keyToString(key);
-        storage.e2eKey = '';
+        // const key = await crypto.subtle.generateKey(
+        //     { name: 'AES-GCM', length: 128 },
+        //     true,
+        //     ['encrypt', 'decrypt']);
+        // storage.e2eKey = await keyToString(key);
+        // storage.e2eKey = '';
     }
 
     return storage;
@@ -181,7 +181,11 @@ export async function save(storage: Storage): Promise<void> {
     try {
         await storage.e2ekeyRaw();
     } catch (_) {
-        storage.e2eKey = '';
+        const key = await crypto.subtle.generateKey(
+            { name: 'AES-GCM', length: 128 },
+            true,
+            ['encrypt', 'decrypt']);
+        storage.e2eKey = await keyToString(key);
     }
     const encoded = encodeBase64Url(new TextEncoder().encode(saveSerialize(storage)));
 

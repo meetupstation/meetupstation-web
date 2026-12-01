@@ -178,9 +178,7 @@ export function saveSerialize(storage: Storage): string {
 
 export async function save(storage: Storage): Promise<void> {
     // const encoded = new TextEncoder().encode(saveSerialize(storage)).toBase64({ alphabet: 'base64url', omitPadding: true });
-    try {
-        await storage.e2ekeyRaw();
-    } catch (_) {
+    if (storage.e2eKey && await storage.e2ekeyRaw() === null) {
         const key = await crypto.subtle.generateKey(
             { name: 'AES-GCM', length: 128 },
             true,

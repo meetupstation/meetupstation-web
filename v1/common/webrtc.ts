@@ -199,26 +199,26 @@ export class Room {
             null :
             new Worker(new URL('./e2ee.js', import.meta.url), { type: 'module' });
 
-            const capabilitiesVideo = RTCRtpReceiver.getCapabilities('video')!.codecs.filter(function (codec) {
-                return codec.mimeType === 'video/H264' &&
+        const capabilitiesVideo = RTCRtpReceiver.getCapabilities('video')!.codecs.filter(function (codec) {
+            return codec.mimeType === 'video/H264' &&
                     codec.clockRate === 90000 &&
                     codec.sdpFmtpLine?.includes('packetization-mode=1') &&
                     codec.sdpFmtpLine?.includes('profile-level-id=42e0');
-            });
-            if (!capabilitiesVideo.length) {
-                throw new Error('cannot specify the required video codec');
-            }
+        });
+        if (!capabilitiesVideo.length) {
+            throw new Error('cannot specify the required video codec');
+        }
 
-            const capabilitiesAudio = RTCRtpReceiver.getCapabilities('audio')!.codecs.filter(function (codec) {
-                return codec.mimeType === 'audio/opus' &&
+        const capabilitiesAudio = RTCRtpReceiver.getCapabilities('audio')!.codecs.filter(function (codec) {
+            return codec.mimeType === 'audio/opus' &&
                     codec.channels === 2 &&
                     codec.clockRate === 48000 &&
                     codec.sdpFmtpLine?.includes('minptime=10') &&
                     codec.sdpFmtpLine?.includes('useinbandfec=1');
-            });
-            if (!capabilitiesAudio.length) {
-                throw new Error('cannot specify the required audio codec');
-            }
+        });
+        if (!capabilitiesAudio.length) {
+            throw new Error('cannot specify the required audio codec');
+        }
 
         for (let echoStreamIndex = 0; echoStreamIndex != this.streamer.echoStreams.length; ++echoStreamIndex) {
             const echoStream = this.streamer.echoStreams[echoStreamIndex];

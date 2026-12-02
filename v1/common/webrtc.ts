@@ -213,7 +213,7 @@ export class Room {
             return codec.mimeType === 'audio/opus' &&
                     codec.channels === 2 &&
                     codec.clockRate === 48000 &&
-                    codec.sdpFmtpLine?.includes('minptime=10') &&
+                    // codec.sdpFmtpLine?.includes('minptime=10') &&
                     codec.sdpFmtpLine?.includes('useinbandfec=1');
         });
         if (!capabilitiesAudio.length) {

@@ -3,6 +3,38 @@ export enum MeetingType {
     GUEST
 };
 
+// work around firefox bug
+// https://bugzilla.mozilla.org/show_bug.cgi?id=1909443
+function sanitizeSdp(sdp: string) {
+    let allowedPayloads = new Set();
+    let isRtpMedia = false;
+
+    return sdp.split(/\r?\n/).filter(function(line:string) {
+        if (line.startsWith("m=")) {
+            const parts = line.trim().split(/\s+/);
+
+            isRtpMedia = parts[2].includes("RTP");
+            allowedPayloads = new Set(
+                isRtpMedia ? parts.slice(3) : []
+            );
+
+            return true;
+        }
+
+        if (isRtpMedia) {
+            const match = line.match(
+                /^a=(?:rtcp-fb|fmtp):(\d+)(?:\s|$)/
+            );
+
+            if (match && !allowedPayloads.has(match[1])) {
+                return false;
+            }
+        }
+
+        return true;
+    }).join("\r\n");
+}
+
 export class SignallingScope {
     id: string = '';
     accessKey: string = '';
@@ -197,9 +229,12 @@ export class SignallingScope {
             this.remoteSessionDescription = '';
 
             if (!peerConnection.remoteDescription) {
-                await peerConnection.setRemoteDescription(
-                    JSON.parse(atob(remoteSessionDescription))
-                );
+                const offerDescription = JSON.parse(atob(remoteSessionDescription));
+
+                await peerConnection.setRemoteDescription({
+                    type: offerDescription.type,
+                    sdp: sanitizeSdp(offerDescription.sdp)
+                });
 
                 const localStreams = Array.from(
                     {length: this.streamCount},
@@ -209,27 +244,6 @@ export class SignallingScope {
                     video: 0,
                     audio: 0
                 };
-
-                const capabilitiesVideo = RTCRtpReceiver.getCapabilities('video')!.codecs.filter(function (codec) {
-                    return codec.mimeType === 'video/H264' &&
-                    codec.clockRate === 90000 &&
-                    codec.sdpFmtpLine?.includes('packetization-mode=1');
-                    //codec.sdpFmtpLine?.includes('profile-level-id=42e0');
-                });
-                if (!capabilitiesVideo.length) {
-                    throw new Error('cannot specify the required video codec');
-                }
-
-                const capabilitiesAudio = RTCRtpReceiver.getCapabilities('audio')!.codecs.filter(function (codec) {
-                    return codec.mimeType === 'audio/opus' &&
-                    codec.channels === 2 &&
-                    codec.clockRate === 48000;// &&
-                    // codec.sdpFmtpLine?.includes('minptime=10') &&
-                    // codec.sdpFmtpLine?.includes('useinbandfec=1');
-                });
-                if (!capabilitiesAudio.length) {
-                    throw new Error('cannot specify the required audio codec');
-                }
 
                 const worker = !this.key ?
                     null :
@@ -243,11 +257,6 @@ export class SignallingScope {
                     }
                     transceiver.direction = 'sendrecv';
 
-                    if (transceiver.receiver.track.kind === 'video') {
-                        transceiver.setCodecPreferences(capabilitiesVideo);
-                    } else {
-                        transceiver.setCodecPreferences(capabilitiesAudio);
-                    }
                     transceiver.sender.setStreams(localStreams[localStreamIndex]);
                     if (this.key) {
                         transceiver.sender.transform = new RTCRtpScriptTransform(worker!,
@@ -307,9 +316,11 @@ export class SignallingScope {
             this.remoteSessionDescription = '';
 
             if (!peerConnection.remoteDescription) {
-                await peerConnection.setRemoteDescription(
-                    JSON.parse(atob(remoteSessionDescription))
-                );
+                const answerDescription = JSON.parse(atob(remoteSessionDescription));
+                await peerConnection.setRemoteDescription({
+                    type: answerDescription.type,
+                    sdp: sanitizeSdp(answerDescription.sdp)
+            });
             }
         }
 

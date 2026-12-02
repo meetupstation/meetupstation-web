@@ -200,6 +200,28 @@ export class Room {
         // 2. when filtering fron existing capabilities, the peer errors
         //      unable to parse ...
 
+
+        const capabilitiesVideo = RTCRtpReceiver.getCapabilities('video')!.codecs.filter(function (codec) {
+            return codec.mimeType === 'video/H264' &&
+                    codec.clockRate === 90000 &&
+                    codec.sdpFmtpLine?.includes('packetization-mode=1');
+            //codec.sdpFmtpLine?.includes('profile-level-id=42e0');
+        });
+        if (!capabilitiesVideo.length) {
+            throw new Error('cannot specify the required video codec');
+        }
+
+        const capabilitiesAudio = RTCRtpReceiver.getCapabilities('audio')!.codecs.filter(function (codec) {
+            return codec.mimeType === 'audio/opus' &&
+                    codec.channels === 2 &&
+                    codec.clockRate === 48000;// &&
+            // codec.sdpFmtpLine?.includes('minptime=10') &&
+            // codec.sdpFmtpLine?.includes('useinbandfec=1');
+        });
+        if (!capabilitiesAudio.length) {
+            throw new Error('cannot specify the required audio codec');
+        }
+
         const worker = !this.key ?
             null :
             new Worker(new URL('./e2ee.js', import.meta.url), { type: 'module' });
@@ -217,6 +239,9 @@ export class Room {
                     direction: 'sendrecv',
                     streams: [localStream]
                 });
+
+            vt.setCodecPreferences(capabilitiesVideo);
+            at.setCodecPreferences(capabilitiesAudio);
 
             if (this.key) {
                 at.sender.transform = new RTCRtpScriptTransform(worker!,
@@ -254,6 +279,9 @@ export class Room {
                     direction: 'sendrecv',
                     streams: [localStream]
                 });
+
+            vt.setCodecPreferences(capabilitiesVideo);
+            at.setCodecPreferences(capabilitiesAudio);
 
             if (this.key) {
                 at.sender.transform = new RTCRtpScriptTransform(worker!,
@@ -429,6 +457,7 @@ export class Room {
             await peerConnection.setLocalDescription(offer);
             this.signalling.localSessionDescription =
                 btoa(JSON.stringify(peerConnection.localDescription));
+            console.log(peerConnection.localDescription!.sdp);
         } else /*if (room.meetingType === webrtcElements.MeetingType.GUEST) */{
         }
     }

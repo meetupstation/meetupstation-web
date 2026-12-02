@@ -199,6 +199,27 @@ export class Room {
             null :
             new Worker(new URL('./e2ee.js', import.meta.url), { type: 'module' });
 
+            const capabilitiesVideo = RTCRtpReceiver.getCapabilities('video')!.codecs.filter(function (codec) {
+                return codec.mimeType === 'video/H264' &&
+                    codec.clockRate === 90000 &&
+                    codec.sdpFmtpLine?.includes('packetization-mode=1') &&
+                    codec.sdpFmtpLine?.includes('profile-level-id=42e0');
+            });
+            if (!capabilitiesVideo.length) {
+                throw new Error('cannot specify the required video codec');
+            }
+
+            const capabilitiesAudio = RTCRtpReceiver.getCapabilities('audio')!.codecs.filter(function (codec) {
+                return codec.mimeType === 'audio/opus' &&
+                    codec.channels === 2 &&
+                    codec.clockRate === 48000 &&
+                    codec.sdpFmtpLine?.includes('minptime=10') &&
+                    codec.sdpFmtpLine?.includes('useinbandfec=1');
+            });
+            if (!capabilitiesAudio.length) {
+                throw new Error('cannot specify the required audio codec');
+            }
+
         for (let echoStreamIndex = 0; echoStreamIndex != this.streamer.echoStreams.length; ++echoStreamIndex) {
             const echoStream = this.streamer.echoStreams[echoStreamIndex];
             const localStream = new MediaStream();
@@ -207,31 +228,12 @@ export class Room {
                     direction:'sendrecv',
                     streams: [localStream]
                 });
-            const capabilitiesVideo = RTCRtpReceiver.getCapabilities('video')!.codecs.filter(function (codec) {
-                return codec.mimeType === 'video/H264' &&
-                    codec.clockRate === 90000 &&
-                    codec.sdpFmtpLine?.includes('packetization-mode=1');// &&
-                //codec.sdpFmtpLine?.includes('profile-level-id=42e0');
-            });
-            if (!capabilitiesVideo.length) {
-                throw new Error('cannot specify the required video codec');
-            }
             vt.setCodecPreferences(capabilitiesVideo);
             const at = peerConnection.addTransceiver(echoStream.remoteTracks[1] ?? 'audio',
                 {
                     direction: 'sendrecv',
                     streams: [localStream]
                 });
-            const capabilitiesAudio = RTCRtpReceiver.getCapabilities('audio')!.codecs.filter(function (codec) {
-                return codec.mimeType === 'audio/opus' &&
-                    codec.channels === 2 &&
-                    codec.clockRate === 48000;// &&
-                //codec.sdpFmtpLine?.includes('minptime=10') &&
-                //codec.sdpFmtpLine?.includes('useinbandfec=1');
-            });
-            if (!capabilitiesAudio.length) {
-                throw new Error('cannot specify the required audio codec');
-            }
             at.setCodecPreferences(capabilitiesAudio);
 
             if (this.key) {
@@ -264,11 +266,15 @@ export class Room {
                     direction:'sendrecv',
                     streams: [localStream]
                 });
+
+            vt.setCodecPreferences(capabilitiesVideo);
             const at = peerConnection.addTransceiver('audio',
                 {
                     direction: 'sendrecv',
                     streams: [localStream]
                 });
+
+            at.setCodecPreferences(capabilitiesAudio);
             if (this.key) {
                 at.sender.transform = new RTCRtpScriptTransform(worker!,
                     {

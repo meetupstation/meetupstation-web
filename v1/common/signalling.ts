@@ -210,6 +210,27 @@ export class SignallingScope {
                     audio: 0
                 };
 
+                const capabilitiesVideo = RTCRtpReceiver.getCapabilities('video')!.codecs.filter(function (codec) {
+                    return codec.mimeType === 'video/H264' &&
+                    codec.clockRate === 90000 &&
+                    codec.sdpFmtpLine?.includes('packetization-mode=1');
+                    //codec.sdpFmtpLine?.includes('profile-level-id=42e0');
+                });
+                if (!capabilitiesVideo.length) {
+                    throw new Error('cannot specify the required video codec');
+                }
+
+                const capabilitiesAudio = RTCRtpReceiver.getCapabilities('audio')!.codecs.filter(function (codec) {
+                    return codec.mimeType === 'audio/opus' &&
+                    codec.channels === 2 &&
+                    codec.clockRate === 48000;// &&
+                    // codec.sdpFmtpLine?.includes('minptime=10') &&
+                    // codec.sdpFmtpLine?.includes('useinbandfec=1');
+                });
+                if (!capabilitiesAudio.length) {
+                    throw new Error('cannot specify the required audio codec');
+                }
+
                 const worker = !this.key ?
                     null :
                     new Worker(new URL('./e2ee.js', import.meta.url), { type: 'module' });
@@ -221,6 +242,12 @@ export class SignallingScope {
                         continue;
                     }
                     transceiver.direction = 'sendrecv';
+
+                    if (transceiver.receiver.track.kind === 'video') {
+                        transceiver.setCodecPreferences(capabilitiesVideo);
+                    } else {
+                        transceiver.setCodecPreferences(capabilitiesAudio);
+                    }
                     transceiver.sender.setStreams(localStreams[localStreamIndex]);
                     if (this.key) {
                         transceiver.sender.transform = new RTCRtpScriptTransform(worker!,

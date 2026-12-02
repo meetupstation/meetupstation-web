@@ -10,10 +10,10 @@ function sanitizeSdp(sdp: string) {
     let isRtpMedia = false;
 
     return sdp.split(/\r?\n/).filter(function(line:string) {
-        if (line.startsWith("m=")) {
+        if (line.startsWith('m=')) {
             const parts = line.trim().split(/\s+/);
 
-            isRtpMedia = parts[2].includes("RTP");
+            isRtpMedia = parts[2].includes('RTP');
             allowedPayloads = new Set(
                 isRtpMedia ? parts.slice(3) : []
             );
@@ -32,7 +32,7 @@ function sanitizeSdp(sdp: string) {
         }
 
         return true;
-    }).join("\r\n");
+    }).join('\r\n');
 }
 
 export class SignallingScope {
@@ -320,7 +320,7 @@ export class SignallingScope {
                 await peerConnection.setRemoteDescription({
                     type: answerDescription.type,
                     sdp: sanitizeSdp(answerDescription.sdp)
-            });
+                });
             }
         }
 

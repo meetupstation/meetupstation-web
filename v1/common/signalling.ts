@@ -251,12 +251,6 @@ export class SignallingScope {
 
                 for (const transceiver of peerConnection.getTransceivers()) {
                     const localStreamIndex = mapKindCounter[transceiver.receiver.track.kind];
-                    if (localStreamIndex == localStreams.length) {
-                        transceiver.stop();
-                        continue;
-                    }
-                    transceiver.direction = 'sendrecv';
-
                     transceiver.sender.setStreams(localStreams[localStreamIndex]);
                     if (this.key) {
                         transceiver.sender.transform = new RTCRtpScriptTransform(worker!,
@@ -270,6 +264,11 @@ export class SignallingScope {
                                 key: this.key
                             });
                     }
+
+                    if (localStreamIndex == localStreams.length) {
+                        continue;
+                    }
+                    transceiver.direction = 'sendrecv';
 
                     mapKindCounter[transceiver.receiver.track.kind]++;
                 }

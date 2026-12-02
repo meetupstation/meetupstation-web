@@ -111,6 +111,5 @@ Send the meeting URL to other participants over your favorite end to end encrypt
 Turn off the camera, then turn it on again switches to the next available camera on the device.  
 
 When the host creates a room, it receives an ephemeral key from the signaling server, becoming the owner of the room. This prevents guests from accidentally acting as the host.  
-
-The ephemeral key is not part of the settings and is not stored permanently, so a page refresh will lose it, and the host will lose control of the room..  
+The ephemeral key is not part of the settings and is not stored permanently, so a page refresh will lose it, and the host will lose control of the room.  
 The signaling server has a 2-minute timeout before it removes the room from memory, making the room available again.  

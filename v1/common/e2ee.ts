@@ -1,5 +1,3 @@
-// e2ee.worker.ts
-
 type Bytes = Uint8Array<ArrayBuffer>;
 
 interface EncodedFrame {
@@ -22,12 +20,19 @@ const IV_LEN = 12;
 // ---------- helpers ----------
 
 const START: Bytes = new Uint8Array([0, 0, 1]);
+const CLEAR = 4; // NAL header + 3 bytes of slice header
 
 function concat(parts: Bytes[]): Bytes {
     const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
     let o = 0;
     for (const p of parts) { out.set(p, o); o += p.length; }
     return out;
+}
+
+function trailingZeros(b: Bytes): number {
+    let n = 0;
+    for (let i = b.length - 1; i >= 0 && b[i] === 0 && n < 2; i--) n++;
+    return n;
 }
 
 // Split an Annex B frame into NAL units (start codes removed)
@@ -43,10 +48,8 @@ function splitNals(d: Bytes): Bytes[] {
     });
 }
 
-// Insert 0x03 after any 00 00 followed by 00..03, so ciphertext can't look like a start code
-function escapeEp(src: Bytes): Bytes {
+function escapeEp(src: Bytes, zeros = 0): Bytes {
     const out: number[] = [];
-    let zeros = 0;
     for (const b of src) {
         if (zeros >= 2 && b <= 3) { out.push(3); zeros = 0; }
         out.push(b);
@@ -55,9 +58,8 @@ function escapeEp(src: Bytes): Bytes {
     return Uint8Array.from(out);
 }
 
-function unescapeEp(src: Bytes): Bytes {
+function unescapeEp(src: Bytes, zeros = 0): Bytes {
     const out: number[] = [];
-    let zeros = 0;
     for (const b of src) {
         if (zeros >= 2 && b === 3) { zeros = 0; continue; }
         out.push(b);
@@ -112,19 +114,19 @@ async function encryptVideo(frame: EncodedFrame, controller: Controller, key: Cr
 
     for (const nal of splitNals(new Uint8Array(frame.data))) {
         parts.push(START);
-        if (!isSlice(nal)) { parts.push(nal); continue; }
+        if (!isSlice(nal) || nal.length <= CLEAR) { parts.push(nal); continue; }
 
-        const header = nal.subarray(0, 1); // NAL header stays clear
+        const header = nal.subarray(0, CLEAR);
         const iv = crypto.getRandomValues(new Uint8Array(IV_LEN));
         const ct = new Uint8Array(await crypto.subtle.encrypt(
-            { name: 'AES-GCM', iv, additionalData: header }, key, nal.subarray(1)));
+            { name: 'AES-GCM', iv, additionalData: header }, key, nal.subarray(CLEAR)));
 
         const payload = new Uint8Array(ct.length + IV_LEN + 1);
         payload.set(ct, 0);
         payload.set(iv, ct.length);
         payload[payload.length - 1] = 1; // NAL must not end on 0x00
 
-        parts.push(header, escapeEp(payload));
+        parts.push(header, escapeEp(payload, trailingZeros(header)));
     }
 
     frame.data = concat(parts).buffer;
@@ -138,10 +140,10 @@ async function decryptVideo(frame: EncodedFrame, controller: Controller, key: Cr
     try {
         for (const nal of splitNals(new Uint8Array(frame.data))) {
             parts.push(START);
-            if (!isSlice(nal)) { parts.push(nal); continue; }
+            if (!isSlice(nal) || nal.length <= CLEAR) { parts.push(nal); continue; }
 
-            const header = nal.subarray(0, 1);
-            const payload = unescapeEp(nal.subarray(1));
+            const header = nal.subarray(0, CLEAR);
+            const payload = unescapeEp(nal.subarray(CLEAR), trailingZeros(header));
             const body = payload.subarray(0, payload.length - 1); // drop trailer byte
             const iv = body.subarray(body.length - IV_LEN);
             const ct = body.subarray(0, body.length - IV_LEN);

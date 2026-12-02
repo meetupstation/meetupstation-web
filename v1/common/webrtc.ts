@@ -207,27 +207,32 @@ export class Room {
                     direction:'sendrecv',
                     streams: [localStream]
                 });
-            vt.setCodecPreferences(
-                RTCRtpReceiver.getCapabilities('video')!.codecs.filter(function (codec) {
-                    return codec.mimeType === 'video/H264' &&
+            const capabilitiesVideo = RTCRtpReceiver.getCapabilities('video')!.codecs.filter(function (codec) {
+                return codec.mimeType === 'video/H264' &&
                     codec.clockRate === 90000 &&
-                    codec.sdpFmtpLine?.includes('packetization-mode=1') &&
-                    codec.sdpFmtpLine?.includes('profile-level-id=42e0');
-                })
-            );
+                    codec.sdpFmtpLine?.includes('packetization-mode=1');// &&
+                //codec.sdpFmtpLine?.includes('profile-level-id=42e0');
+            });
+            if (!capabilitiesVideo.length) {
+                throw new Error('cannot specify the required video codec');
+            }
+            vt.setCodecPreferences(capabilitiesVideo);
             const at = peerConnection.addTransceiver(echoStream.remoteTracks[1] ?? 'audio',
                 {
                     direction: 'sendrecv',
                     streams: [localStream]
                 });
-            at.setCodecPreferences(
-                RTCRtpReceiver.getCapabilities('audio')!.codecs.filter(function (codec) {
-                    return codec.mimeType === 'audio/opus' &&
+            const capabilitiesAudio = RTCRtpReceiver.getCapabilities('audio')!.codecs.filter(function (codec) {
+                return codec.mimeType === 'audio/opus' &&
                     codec.channels === 2 &&
-                    codec.clockRate === 48000 &&
-                    codec.sdpFmtpLine?.includes('minptime=10') &&
-                    codec.sdpFmtpLine?.includes('useinbandfec=1');
-                }));
+                    codec.clockRate === 48000;// &&
+                //codec.sdpFmtpLine?.includes('minptime=10') &&
+                //codec.sdpFmtpLine?.includes('useinbandfec=1');
+            });
+            if (!capabilitiesAudio.length) {
+                throw new Error('cannot specify the required audio codec');
+            }
+            at.setCodecPreferences(capabilitiesAudio);
 
             if (this.key) {
                 at.sender.transform = new RTCRtpScriptTransform(worker!,

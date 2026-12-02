@@ -217,6 +217,7 @@ export class SignallingScope {
                 for (const transceiver of peerConnection.getTransceivers()) {
                     const localStreamIndex = mapKindCounter[transceiver.receiver.track.kind];
                     if (localStreamIndex == localStreams.length) {
+                        transceiver.stop();
                         continue;
                     }
                     transceiver.direction = 'sendrecv';

@@ -253,26 +253,25 @@ export class SignallingScope {
                     const localStreamIndex = mapKindCounter[transceiver.receiver.track.kind];
                     transceiver.sender.setStreams(localStreams[localStreamIndex]);
                     if (this.key) {
-                        if (transceiver.sender) {
-                            transceiver.sender.transform = new RTCRtpScriptTransform(worker!,
-                                {
-                                    operation: 'encrypt',
-                                    key: this.key
-                                });
-                        }
-                        if (transceiver.receiver) {
-                            transceiver.receiver.transform = new RTCRtpScriptTransform(worker!,
-                                {
-                                    operation: 'decrypt',
-                                    key: this.key
-                                });
-                        }
+                        transceiver.receiver.transform = new RTCRtpScriptTransform(worker!,
+                            {
+                                operation: 'decrypt',
+                                key: this.key
+                            });
                     }
 
                     if (localStreamIndex === localStreams.length) {
                         continue;
                     }
                     transceiver.direction = 'sendrecv';
+
+                    if (this.key) {
+                        transceiver.sender.transform = new RTCRtpScriptTransform(worker!,
+                            {
+                                operation: 'encrypt',
+                                key: this.key
+                            });
+                    }
 
                     mapKindCounter[transceiver.receiver.track.kind]++;
                 }

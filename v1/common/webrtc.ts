@@ -201,8 +201,8 @@ export class Room {
 
         const capabilitiesVideo = RTCRtpReceiver.getCapabilities('video')!.codecs.filter(function (codec) {
             return codec.mimeType === 'video/H264' &&
-                    codec.clockRate === 90000 &&
-                    codec.sdpFmtpLine?.includes('packetization-mode=1');// &&
+                    codec.clockRate === 90000;// &&
+            //codec.sdpFmtpLine?.includes('packetization-mode=1');
             //codec.sdpFmtpLine?.includes('profile-level-id=42e0');
         });
         if (!capabilitiesVideo.length) {

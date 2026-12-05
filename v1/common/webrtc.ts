@@ -117,12 +117,31 @@ export class Streamer {
 export class Peer {
     peerConnection: RTCPeerConnection;
     connectionId: number;
+    workers: Worker[] = [];
 
     constructor(connectionId: number,
         peerConnection: RTCPeerConnection
     ) {
         this.connectionId = connectionId;
         this.peerConnection = peerConnection;
+    }
+
+    attachE2EE(endpoint: RTCRtpSender | RTCRtpReceiver,
+        operation: 'encrypt' | 'decrypt',
+        key: CryptoKey) {
+        const worker = new Worker(new URL('./e2ee.js', import.meta.url), { type: 'module' });
+        this.workers.push(worker);
+
+        endpoint.transform = new RTCRtpScriptTransform(worker, {
+            operation: operation,
+            key: key
+        });
+    }
+
+    onClose() {
+        for (const worker of this.workers) {
+            worker.terminate();
+        }
     }
 }
 
@@ -150,7 +169,7 @@ export class Room {
         echoStreamCount: number,
         key: CryptoKey | null) {
         this.id = id;
-        this.signalling = new signalling.SignallingScope(hostId, server, this.ownStreamCount, key);
+        this.signalling = new signalling.SignallingScope(hostId, server, this.ownStreamCount);
         this.streamer = new Streamer(echoStreamCount);
         this.key = key;
     }
@@ -181,7 +200,7 @@ export class Room {
         this.peers.set(peerConnectionId, new Peer(peerConnectionId, peerConnection));
     }
 
-    async setupTracksAndDataHandlers(peerConnection: RTCPeerConnection): Promise<void> {
+    async setupTracksAndDataHandlers(peer: Peer): Promise<void> {
         // const capabilitiesVideo = [{
         //     mimeType: 'video/H264',
         //     clockRate: 90000,
@@ -222,19 +241,15 @@ export class Room {
             throw new Error('cannot specify the required audio codec');
         }
 
-        const worker = !this.key ?
-            null :
-            new Worker(new URL('./e2ee.js', import.meta.url), { type: 'module' });
-
         for (let echoStreamIndex = 0; echoStreamIndex != this.streamer.echoStreams.length; ++echoStreamIndex) {
             const echoStream = this.streamer.echoStreams[echoStreamIndex];
             const localStream = new MediaStream();
-            const vt = peerConnection.addTransceiver(echoStream.remoteTracks[0] ?? 'video',
+            const vt = peer.peerConnection.addTransceiver(echoStream.remoteTracks[0] ?? 'video',
                 {
                     direction:'sendrecv',
                     streams: [localStream]
                 });
-            const at = peerConnection.addTransceiver(echoStream.remoteTracks[1] ?? 'audio',
+            const at = peer.peerConnection.addTransceiver(echoStream.remoteTracks[1] ?? 'audio',
                 {
                     direction: 'sendrecv',
                     streams: [localStream]
@@ -244,37 +259,21 @@ export class Room {
             at.setCodecPreferences(capabilitiesAudio);
 
             if (this.key) {
-                at.sender.transform = new RTCRtpScriptTransform(worker!,
-                    {
-                        operation: 'encrypt',
-                        key: this.key
-                    });
-                at.receiver.transform = new RTCRtpScriptTransform(worker!,
-                    {
-                        operation: 'decrypt',
-                        key: this.key
-                    });
-                vt.sender.transform = new RTCRtpScriptTransform(worker!,
-                    {
-                        operation: 'encrypt',
-                        key: this.key
-                    });
-                vt.receiver.transform = new RTCRtpScriptTransform(worker!,
-                    {
-                        operation: 'decrypt',
-                        key: this.key
-                    });
+                peer.attachE2EE(at.sender, 'encrypt', this.key);
+                peer.attachE2EE(at.receiver, 'decrypt', this.key);
+                peer.attachE2EE(vt.sender, 'encrypt', this.key);
+                peer.attachE2EE(vt.receiver, 'decrypt', this.key);
             }
         }
         for (let index = 0; index != this.ownStreamCount; ++index) {
             const localStream = new MediaStream();
-            const vt = peerConnection.addTransceiver('video',
+            const vt = peer.peerConnection.addTransceiver('video',
                 {
                     direction:'sendrecv',
                     streams: [localStream]
                 });
 
-            const at = peerConnection.addTransceiver('audio',
+            const at = peer.peerConnection.addTransceiver('audio',
                 {
                     direction: 'sendrecv',
                     streams: [localStream]
@@ -284,26 +283,10 @@ export class Room {
             at.setCodecPreferences(capabilitiesAudio);
 
             if (this.key) {
-                at.sender.transform = new RTCRtpScriptTransform(worker!,
-                    {
-                        operation: 'encrypt',
-                        key: this.key
-                    });
-                at.receiver.transform = new RTCRtpScriptTransform(worker!,
-                    {
-                        operation: 'decrypt',
-                        key: this.key
-                    });
-                vt.sender.transform = new RTCRtpScriptTransform(worker!,
-                    {
-                        operation: 'encrypt',
-                        key: this.key
-                    });
-                vt.receiver.transform = new RTCRtpScriptTransform(worker!,
-                    {
-                        operation: 'decrypt',
-                        key: this.key
-                    });
+                peer.attachE2EE(at.sender, 'encrypt', this.key);
+                peer.attachE2EE(at.receiver, 'decrypt', this.key);
+                peer.attachE2EE(vt.sender, 'encrypt', this.key);
+                peer.attachE2EE(vt.receiver, 'decrypt', this.key);
             }
         }
     }
@@ -423,7 +406,7 @@ export class Room {
         }
     }
 
-    async ifHostPrepareOffer(peerConnection: RTCPeerConnection): Promise<void> {
+    async ifHostPrepareOffer(peer: Peer): Promise<void> {
         this.meetingType = await (
             async (meetingTypeInsist: signalling.MeetingType|null)
                 : Promise<signalling.MeetingType> => {
@@ -449,20 +432,20 @@ export class Room {
             })(this.meetingType);
 
         if (this.meetingType === signalling.MeetingType.HOST) {
-            await this.setupTracksAndDataHandlers(peerConnection);
+            await this.setupTracksAndDataHandlers(peer);
             await this.signalling.hostPost();
 
-            const offer = await peerConnection.createOffer();
+            const offer = await peer.peerConnection.createOffer();
 
-            await peerConnection.setLocalDescription(offer);
+            await peer.peerConnection.setLocalDescription(offer);
             this.signalling.localSessionDescription =
-                btoa(JSON.stringify(peerConnection.localDescription));
-            console.log(peerConnection.localDescription!.sdp);
+                btoa(JSON.stringify(peer.peerConnection.localDescription));
+            // console.log(peer.peerConnection.localDescription!.sdp);
         } else /*if (room.meetingType === webrtcElements.MeetingType.GUEST) */{
         }
     }
 
-    async waitForIceConnected(peerConnection: RTCPeerConnection): Promise<boolean> {
+    async waitForIceConnected(peer: Peer): Promise<boolean> {
         const stepWait = 200;
 
         const startTime = Date.now();
@@ -477,10 +460,10 @@ export class Room {
         while ([
             'new',
             'checking'
-        ].indexOf(peerConnection.iceConnectionState) !== -1 &&
+        ].indexOf(peer.peerConnection.iceConnectionState) !== -1 &&
         this.interruptMeet === false &&
         Date.now() - startTime < timeout) {
-            await this.signalling.polling(peerConnection, this.meetingType!);
+            await this.polling(peer, this.meetingType!);
 
             await new Promise(resolve => setTimeout(resolve, stepWait));
         }
@@ -488,28 +471,28 @@ export class Room {
         if ([
             'new',
             'checking'
-        ].indexOf(peerConnection.iceConnectionState) !== -1) {
+        ].indexOf(peer.peerConnection.iceConnectionState) !== -1) {
             return false;
         } else if ([
             'connected',
             'completed'
-        ].indexOf(peerConnection.iceConnectionState) === -1) {
-            throw new Error(`iceConnectionState: ${peerConnection.iceConnectionState} when expecting 'connected'`);
+        ].indexOf(peer.peerConnection.iceConnectionState) === -1) {
+            throw new Error(`iceConnectionState: ${peer.peerConnection.iceConnectionState} when expecting 'connected'`);
         }
 
         return true;
     }
 
-    async waitForIceClosed(peerConnection: RTCPeerConnection): Promise<void> {
+    async waitForIceClosed(peer: Peer): Promise<void> {
         const stepWait = 200;
 
         while ([
             'connected',
             'completed',
             'disconnected'
-        ].indexOf(peerConnection.iceConnectionState) !== -1 &&
+        ].indexOf(peer.peerConnection.iceConnectionState) !== -1 &&
             this.interruptMeet === false) {
-            await this.signalling.polling(peerConnection, this.meetingType!);
+            await this.polling(peer, this.meetingType!);
 
             await new Promise(resolve => setTimeout(resolve, stepWait));
         }
@@ -518,13 +501,151 @@ export class Room {
             'connected',
             'completed',
             'disconnected'
-        ].indexOf(peerConnection.iceConnectionState) !== -1) {
+        ].indexOf(peer.peerConnection.iceConnectionState) !== -1) {
             return;
         } else if ([
             'failed',
             'closed'
-        ].indexOf(peerConnection.iceConnectionState) === -1) {
-            throw new Error(`iceConnectionState: ${peerConnection.iceConnectionState} when expecting 'closed'`);
+        ].indexOf(peer.peerConnection.iceConnectionState) === -1) {
+            throw new Error(`iceConnectionState: ${peer.peerConnection.iceConnectionState} when expecting 'closed'`);
+        }
+    }
+
+    async polling(peer: Peer,
+        meetingType: signalling.MeetingType) {
+
+        if (this.signalling.complete) {
+            return;
+        }
+
+        if (meetingType === signalling.MeetingType.HOST) {
+            return await this.hostPolling(peer);
+        } else {
+            return await this.guestPolling(peer);
+        }
+    }
+
+    async guestPolling(peer: Peer): Promise<void> {
+        if (this.signalling.complete) {
+            return;
+        }
+
+        try {
+            await this.signalling.hostGet();
+        } catch (error) {
+            if (this.signalling.complete) {
+                if (!this.signalling.accessKey) {
+                    this.signalling.complete = false;
+                }
+                return;
+            } else {
+                throw error;
+            }
+        }
+
+        if (this.signalling.remoteSessionDescription) {
+            // prepareDataChannel(room, peerConnection);
+
+            const remoteSessionDescription = this.signalling.remoteSessionDescription;
+            this.signalling.remoteSessionDescription = '';
+
+            if (!peer.peerConnection.remoteDescription) {
+                const offerDescription = JSON.parse(atob(remoteSessionDescription));
+
+                await peer.peerConnection.setRemoteDescription({
+                    type: offerDescription.type,
+                    sdp: sanitizeSdp(offerDescription.sdp)
+                });
+
+                const localStreams = Array.from(
+                    {length: this.signalling.streamCount},
+                    () => new MediaStream()
+                );
+                const mapKindCounter: Record<string, number> = {
+                    video: 0,
+                    audio: 0
+                };
+
+                for (const transceiver of peer.peerConnection.getTransceivers()) {
+                    const localStreamIndex = mapKindCounter[transceiver.receiver.track.kind];
+                    if (this.key) {
+                        peer.attachE2EE(transceiver.receiver, 'decrypt', this.key);
+                    }
+
+                    if (localStreamIndex === localStreams.length) {
+                        continue;
+                    }
+                    transceiver.direction = 'sendrecv';
+
+                    transceiver.sender.setStreams(localStreams[localStreamIndex]);
+
+                    if (this.key) {
+                        peer.attachE2EE(transceiver.sender, 'encrypt', this.key);
+                    }
+
+                    mapKindCounter[transceiver.receiver.track.kind]++;
+                }
+
+                const answerDescription = await peer.peerConnection.createAnswer();
+                await peer.peerConnection.setLocalDescription(answerDescription);
+
+                this.signalling.localSessionDescription = btoa(JSON.stringify(peer.peerConnection.localDescription));
+            }
+        }
+
+        if (this.signalling.remoteCandidates.length) {
+
+            if (peer.peerConnection.remoteDescription) {
+                const remoteCandidates = this.signalling.remoteCandidates;
+                this.signalling.remoteCandidates = [];
+
+                for (const candidate of remoteCandidates) {
+                    await peer.peerConnection.addIceCandidate(JSON.parse(atob(candidate)));
+                }
+            }
+        }
+
+        if (this.signalling.localSessionDescription || this.signalling.localCandidates.length) {
+            await this.signalling.guestPost();
+        }
+    }
+
+    async hostPolling(peer: Peer): Promise<void> {
+        if (this.signalling.complete) {
+            // does not seem to happen
+            // just does not poll after connected
+            return;
+        }
+
+        if (this.signalling.localSessionDescription || this.signalling.localCandidates.length) {
+            await this.signalling.hostPost();
+        }
+
+        await this.signalling.guestGet();
+
+        if (this.signalling.remoteSessionDescription) {
+            const remoteSessionDescription = this.signalling.remoteSessionDescription;
+            this.signalling.remoteSessionDescription = '';
+
+            if (!peer.peerConnection.remoteDescription) {
+                const answerDescription = JSON.parse(atob(remoteSessionDescription));
+                await peer.peerConnection.setRemoteDescription({
+                    type: answerDescription.type,
+                    sdp: sanitizeSdp(answerDescription.sdp)
+                });
+            }
+        }
+
+        if (this.signalling.remoteCandidates.length) {
+
+            if (peer.peerConnection.remoteDescription) {
+                const remoteCandidates = this.signalling.remoteCandidates;
+                this.signalling.remoteCandidates = [];
+
+                for (const candidate of remoteCandidates) {
+                    await peer.peerConnection.addIceCandidate(JSON.parse(atob(candidate)));
+                }
+            }
         }
     }
 }
@@ -568,4 +689,37 @@ export function createPlaceholderVideoTrack(): MediaStreamTrack {
     });
 
     return track;
+}
+
+
+// work around firefox bug
+// https://bugzilla.mozilla.org/show_bug.cgi?id=1909443
+function sanitizeSdp(sdp: string) {
+    let allowedPayloads = new Set();
+    let isRtpMedia = false;
+
+    return sdp.split(/\r?\n/).filter(function(line:string) {
+        if (line.startsWith('m=')) {
+            const parts = line.trim().split(/\s+/);
+
+            isRtpMedia = parts[2].includes('RTP');
+            allowedPayloads = new Set(
+                isRtpMedia ? parts.slice(3) : []
+            );
+
+            return true;
+        }
+
+        if (isRtpMedia) {
+            const match = line.match(
+                /^a=(?:rtcp-fb|fmtp):(\d+)(?:\s|$)/
+            );
+
+            if (match && !allowedPayloads.has(match[1])) {
+                return false;
+            }
+        }
+
+        return true;
+    }).join('\r\n');
 }

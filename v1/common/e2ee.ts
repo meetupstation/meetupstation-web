@@ -1,11 +1,14 @@
-type Bytes = Uint8Array<ArrayBuffer>;
+type TransformOptions = {
+    operation: 'encrypt' | 'decrypt';
+    key: CryptoKey;
+};
 
 interface EncodedFrame {
     data: ArrayBuffer;
     type?: 'key' | 'delta' | 'empty'; // undefined for audio frames
 }
 
-interface TransformEvent extends Event {
+interface RTCTransformEvent extends Event {
     transformer: {
         readable: ReadableStream<EncodedFrame>;
         writable: WritableStream<EncodedFrame>;
@@ -13,169 +16,283 @@ interface TransformEvent extends Event {
     };
 }
 
-type Controller = TransformStreamDefaultController<EncodedFrame>;
+const IV_LENGTH = 12;
+const GCM_TAG_LENGTH = 128;
+const AUDIO_HEADER_LENGTH = 1;
 
-const IV_LEN = 12;
+const sendCounts = new Map<number, number>();
 
-// ---------- helpers ----------
+function findNALUIndices(data: Uint8Array): number[] {
+    const result: number[] = [];
+    let start = 0;
+    let pos = 0;
+    const searchLength = data.length - 2;
 
-const START: Bytes = new Uint8Array([0, 0, 1]);
-const CLEAR = 4; // NAL header + 3 bytes of slice header
-
-function concat(parts: Bytes[]): Bytes {
-    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-    let o = 0;
-    for (const p of parts) { out.set(p, o); o += p.length; }
-    return out;
-}
-
-function trailingZeros(b: Bytes): number {
-    let n = 0;
-    for (let i = b.length - 1; i >= 0 && b[i] === 0 && n < 2; i--) n++;
-    return n;
-}
-
-// Split an Annex B frame into NAL units (start codes removed)
-function splitNals(d: Bytes): Bytes[] {
-    const starts: number[] = [];
-    for (let i = 0; i + 2 < d.length; i++) {
-        if (d[i] === 0 && d[i + 1] === 0 && d[i + 2] === 1) { starts.push(i + 3); i += 2; }
-    }
-    return starts.map((s, k) => {
-        let e = k + 1 < starts.length ? starts[k + 1] - 3 : d.length;
-        while (e > s && d[e - 1] === 0) e--; // zero belonging to a 4-byte start code
-        return d.subarray(s, e);
-    });
-}
-
-function escapeEp(src: Bytes, zeros = 0): Bytes {
-    const out: number[] = [];
-    for (const b of src) {
-        if (zeros >= 2 && b <= 3) { out.push(3); zeros = 0; }
-        out.push(b);
-        zeros = b === 0 ? zeros + 1 : 0;
-    }
-    return Uint8Array.from(out);
-}
-
-function unescapeEp(src: Bytes, zeros = 0): Bytes {
-    const out: number[] = [];
-    for (const b of src) {
-        if (zeros >= 2 && b === 3) { zeros = 0; continue; }
-        out.push(b);
-        zeros = b === 0 ? zeros + 1 : 0;
-    }
-    return Uint8Array.from(out);
-}
-
-// Only encrypt coded slices (NAL type 1 = non-IDR, 5 = IDR). SPS/PPS/SEI pass through.
-const isSlice = (nal: Bytes) => {
-    const t = nal[0] & 0x1f;
-    return t === 1 || t === 5;
-};
-
-// ---------- audio (Opus): 1 byte clear, rest encrypted ----------
-
-async function encryptAudio(frame: EncodedFrame, controller: Controller, key: CryptoKey) {
-    if (!key) return;
-    const data = new Uint8Array(frame.data);
-    const header = data.subarray(0, 1);
-    const iv = crypto.getRandomValues(new Uint8Array(IV_LEN));
-
-    const ct = new Uint8Array(await crypto.subtle.encrypt(
-        { name: 'AES-GCM', iv, additionalData: header }, key, data.subarray(1)));
-
-    frame.data = concat([header, ct, iv]).buffer;
-    controller.enqueue(frame);
-}
-
-async function decryptAudio(frame: EncodedFrame, controller: Controller, key: CryptoKey) {
-    if (!key) return;
-    const data = new Uint8Array(frame.data);
-    const header = data.subarray(0, 1);
-    const iv = data.subarray(data.length - IV_LEN);
-
-    try {
-        const pt = new Uint8Array(await crypto.subtle.decrypt(
-            { name: 'AES-GCM', iv, additionalData: header }, key,
-            data.subarray(1, data.length - IV_LEN)));
-        frame.data = concat([header, pt]).buffer;
-        controller.enqueue(frame);
-    } catch {
-        // wrong key or tampered: drop
-    }
-}
-
-// ---------- video (H264): per-NAL encryption ----------
-
-async function encryptVideo(frame: EncodedFrame, controller: Controller, key: CryptoKey) {
-    if (!key) return;
-    const parts: Bytes[] = [];
-
-    for (const nal of splitNals(new Uint8Array(frame.data))) {
-        parts.push(START);
-        if (!isSlice(nal) || nal.length <= CLEAR) { parts.push(nal); continue; }
-
-        const header = nal.subarray(0, CLEAR);
-        const iv = crypto.getRandomValues(new Uint8Array(IV_LEN));
-        const ct = new Uint8Array(await crypto.subtle.encrypt(
-            { name: 'AES-GCM', iv, additionalData: header }, key, nal.subarray(CLEAR)));
-
-        const payload = new Uint8Array(ct.length + IV_LEN + 1);
-        payload.set(ct, 0);
-        payload.set(iv, ct.length);
-        payload[payload.length - 1] = 1; // NAL must not end on 0x00
-
-        parts.push(header, escapeEp(payload, trailingZeros(header)));
-    }
-
-    frame.data = concat(parts).buffer;
-    controller.enqueue(frame);
-}
-
-async function decryptVideo(frame: EncodedFrame, controller: Controller, key: CryptoKey) {
-    if (!key) return;
-    const parts: Bytes[] = [];
-
-    try {
-        for (const nal of splitNals(new Uint8Array(frame.data))) {
-            parts.push(START);
-            if (!isSlice(nal) || nal.length <= CLEAR) { parts.push(nal); continue; }
-
-            const header = nal.subarray(0, CLEAR);
-            const payload = unescapeEp(nal.subarray(CLEAR), trailingZeros(header));
-            const body = payload.subarray(0, payload.length - 1); // drop trailer byte
-            const iv = body.subarray(body.length - IV_LEN);
-            const ct = body.subarray(0, body.length - IV_LEN);
-
-            const pt = new Uint8Array(await crypto.subtle.decrypt(
-                { name: 'AES-GCM', iv, additionalData: header }, key, ct));
-            parts.push(header, pt);
+    while (pos < searchLength) {
+        while (
+            pos < searchLength &&
+            !(data[pos] === 0 && data[pos + 1] === 0 && data[pos + 2] === 1)
+        ) {
+            pos++;
         }
-    } catch {
-        return; // wrong key or tampered: drop the whole frame
+
+        if (pos >= searchLength) {
+            pos = data.length;
+        }
+
+        let end = pos;
+        while (end > start && data[end - 1] === 0) {
+            end--;
+        }
+
+        if (start === 0) {
+            if (end !== start) {
+                throw new Error('H.264 frame contains leading data');
+            }
+        } else {
+            result.push(start);
+        }
+
+        start = pos = pos + 3;
     }
 
-    frame.data = concat(parts).buffer;
-    controller.enqueue(frame);
+    return result;
 }
 
-// ---------- entry point ----------
+function getH264HeaderLength(data: Uint8Array): number | null {
+    const naluIndices = findNALUIndices(data);
 
-(self as unknown as {
-    onrtctransform: (event: TransformEvent) => void;
-}).onrtctransform = (event) => {
-    const { readable, writable } = event.transformer;
-    const { operation, key } = event.transformer.options;
-    const enc = operation === 'encrypt';
+    for (const index of naluIndices) {
+        const naluType = data[index] & 0x1f;
 
-    const transform = (frame: EncodedFrame, c: Controller) => {
-        const isAudio = frame.type === undefined; // audio frames have no `type`
-        if (isAudio) return enc ? encryptAudio(frame, c, key) : decryptAudio(frame, c, key);
-        return enc ? encryptVideo(frame, c, key) : decryptVideo(frame, c, key);
-    };
+        // IDR slice or non-IDR slice.
+        if (naluType === 5 || naluType === 1) {
+            // Keep the NALU start code, NALU header and first slice byte clear.
+            return index + 2;
+        }
+    }
 
-    readable
-        .pipeThrough(new TransformStream<EncodedFrame, EncodedFrame>({ transform }))
-        .pipeTo(writable);
-};
+    // SPS/PPS-only frames have no slice payload to encrypt.
+    return null;
+}
+
+// H.264 emulation-prevention bytes: insert 0x03 after two zeroes
+// when the next byte is in the range 0x00..0x03.
+function writeRbsp(input: Uint8Array): Uint8Array<ArrayBuffer> {
+    let zeroCount = 0;
+    const output: number[] = [];
+
+    for (const byte of input) {
+        if (zeroCount >= 2 && byte <= 3) {
+            output.push(3);
+            zeroCount = 0;
+        }
+
+        output.push(byte);
+        zeroCount = byte === 0 ? zeroCount + 1 : 0;
+    }
+
+    return new Uint8Array(output);
+}
+
+function parseRbsp(input: Uint8Array): Uint8Array<ArrayBuffer> {
+    const output: number[] = [];
+    let zeroCount = 0;
+
+    for (let index = 0; index != input.length; index++) {
+        const byte = input[index];
+
+        if (zeroCount >= 2 &&
+            byte === 3 &&
+            index + 1 < input.length &&
+            input[index] <= 3) {
+
+            zeroCount = 0;
+            continue;
+        }
+
+        output.push(byte);
+        zeroCount = byte === 0 ? zeroCount + 1 : 0;
+    }
+
+    return new Uint8Array(output);
+}
+
+function isVideoFrame(frame: RTCEncodedVideoFrame | RTCEncodedAudioFrame):
+frame is RTCEncodedVideoFrame {
+    return 'type' in frame;
+}
+
+function getHeaderLength(frame: RTCEncodedVideoFrame | RTCEncodedAudioFrame) {
+    if (isVideoFrame(frame)) {
+        const data = new Uint8Array(frame.data);
+        return getH264HeaderLength(data);
+    } else {
+        return AUDIO_HEADER_LENGTH;
+    }
+}
+
+function makeIV(frame: RTCEncodedVideoFrame | RTCEncodedAudioFrame): Uint8Array<ArrayBuffer> {
+    const metadata = frame.getMetadata();
+    const ssrc = metadata.synchronizationSource;
+    const timestamp = metadata.rtpTimestamp;
+
+    if (ssrc === undefined || timestamp === undefined) {
+        throw new Error('Frame metadata is missing SSRC or RTP timestamp');
+    }
+
+    if (!sendCounts.has(ssrc)) {
+        sendCounts.set(ssrc, Math.floor(Math.random() * 0xffff));
+    }
+
+    const count = sendCounts.get(ssrc)!;
+    sendCounts.set(ssrc, count + 1);
+
+    const iv = new Uint8Array(IV_LENGTH);
+    const view = new DataView(iv.buffer);
+
+    view.setUint32(0, ssrc);
+    view.setUint32(4, timestamp);
+    view.setUint32(8, timestamp - (count % 0xffff));
+
+    return iv;
+}
+async function encryptFrame(
+    frame: RTCEncodedVideoFrame | RTCEncodedAudioFrame,
+    key: CryptoKey
+): Promise<void> {
+    const data = new Uint8Array(frame.data);
+    const headerLength = getHeaderLength(frame);
+
+    // No H.264 slice NALU: leave the frame unchanged.
+    if (headerLength === null) return;
+
+    const header = data.subarray(0, headerLength);
+    const payload = data.subarray(headerLength);
+    const iv = makeIV(frame);
+
+    const ciphertext = new Uint8Array(
+        await crypto.subtle.encrypt(
+            {
+                name: 'AES-GCM',
+                iv,
+                additionalData: header,
+                tagLength: GCM_TAG_LENGTH
+            },
+            key,
+            payload
+        )
+    );
+
+    // LiveKit trailer: IV, IV length, KID.
+    // KID is fixed at zero for this single-key implementation.
+    let encryptedTail = new Uint8Array(
+        ciphertext.length + IV_LENGTH + 2
+    );
+
+    encryptedTail.set(ciphertext, 0);
+    encryptedTail.set(iv, ciphertext.length);
+    encryptedTail[ciphertext.length + IV_LENGTH] = IV_LENGTH;
+    encryptedTail[ciphertext.length + IV_LENGTH + 1] = 0;
+
+    // LiveKit applies RBSP escaping to the encrypted H.264 tail.
+    if (isVideoFrame(frame)) {
+        encryptedTail = writeRbsp(encryptedTail);
+    }
+
+    const output = new Uint8Array(header.length + encryptedTail.length);
+    output.set(header, 0);
+    output.set(encryptedTail, header.length);
+
+    frame.data = output.buffer;
+}
+
+async function decryptFrame(
+    frame: RTCEncodedVideoFrame | RTCEncodedAudioFrame,
+    key: CryptoKey
+): Promise<void> {
+    const data = new Uint8Array(frame.data);
+    const headerLength = getHeaderLength(frame);
+
+    if (headerLength === null) return;
+
+    const header = data.subarray(0, headerLength);
+    let encryptedTail = data.subarray(headerLength);
+
+    // Undo H.264 RBSP escaping before reading the trailer.
+    if (isVideoFrame(frame)) {
+        encryptedTail = parseRbsp(encryptedTail);
+    }
+
+    if (encryptedTail.length < IV_LENGTH + 2 + 16) {
+        throw new Error('Encrypted frame is too short');
+    }
+
+    const trailerOffset = encryptedTail.length - 2;
+    const ivLength = encryptedTail[trailerOffset];
+
+    if (ivLength !== IV_LENGTH) {
+        throw new Error(`Unexpected IV length: ${ivLength}`);
+    }
+
+    // The last byte is the fixed KID (zero); no key lookup is performed.
+    const ivOffset = trailerOffset - ivLength;
+    if (ivOffset < 0) {
+        throw new Error('Invalid encrypted frame trailer');
+    }
+
+    const iv = encryptedTail.subarray(ivOffset, trailerOffset);
+    const ciphertext = encryptedTail.subarray(0, ivOffset);
+
+    const plaintext = new Uint8Array(
+        await crypto.subtle.decrypt(
+            {
+                name: 'AES-GCM',
+                iv,
+                additionalData: header,
+                tagLength: GCM_TAG_LENGTH
+            },
+            key,
+            ciphertext
+        )
+    );
+
+    const output = new Uint8Array(header.length + plaintext.length);
+    output.set(header, 0);
+    output.set(plaintext, header.length);
+
+    frame.data = output.buffer;
+}
+
+self.addEventListener('rtctransform', (eventRaw: Event) => {
+    const event = eventRaw as RTCTransformEvent;
+    const transformer = event.transformer;
+    const options = transformer.options as TransformOptions;
+
+    const transform = new TransformStream({
+        async transform(
+            frame: RTCEncodedVideoFrame | RTCEncodedAudioFrame,
+            controller
+        ) {
+            try {
+                if (options.operation === 'encrypt') {
+                    await encryptFrame(frame, options.key);
+                } else {
+                    await decryptFrame(frame, options.key);
+                }
+
+                controller.enqueue(frame);
+            } catch (error) {
+                // Do not forward a frame that failed encryption/decryption.
+                console.error('E2EE frame transform failed:', error);
+            }
+        }
+    });
+
+    transformer.readable
+        .pipeThrough(transform)
+        .pipeTo(transformer.writable)
+        .catch((error: unknown) => {
+            console.error('E2EE transform stream failed:', error);
+        });
+});

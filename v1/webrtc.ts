@@ -24,7 +24,7 @@ export async function meet(
         if (room.meetingType === signalling.MeetingType.GUEST) {
             for (const [_,peer] of room.peers) {
                 try {
-                    await room.waitForIceClosed(peer.peerConnection);
+                    await room.waitForIceClosed(peer);
                 } catch (_)
                 {}
 
@@ -92,7 +92,7 @@ export async function meet(
             }
         };
 
-        await room.ifHostPrepareOffer(peer.peerConnection);
+        await room.ifHostPrepareOffer(peer);
 
         const storage = await storageController.load();
         if (!storage.rooms[room.signalling.id]) {
@@ -105,7 +105,7 @@ export async function meet(
         pageElements.setRoomHostId(room.id, room.signalling.id);
         pageElements.setRoomMediaControlEnabled(room.id, true);
 
-        if (await room.waitForIceConnected(peer.peerConnection)) {
+        if (await room.waitForIceConnected(peer)) {
             pageElements.setPeerProgress(room.id, peerConnectionId, 4);
             // this is relevant for guest
             // because before this the transceivers were not ready
@@ -255,8 +255,10 @@ export function closePeer(roomId: number,
     rooms: Map<string, webrtcElements.Room>) {
     const room = rooms.get(`${roomId}`)!;
 
-    const peerConnection = room.peers.get(peerConnectionId)!.peerConnection;
+    const peer = room.peers.get(peerConnectionId)!;
+    const peerConnection = peer.peerConnection;
     room.streamer.onClosePeer(peerConnection);
+    peer.onClose();
 
     pageElements.closePeer(roomId, peerConnectionId);
     peerConnection.close();

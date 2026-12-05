@@ -64,7 +64,7 @@ If one of the peers has a publicly accessible IP address, then a successful conn
 }
 ```
 
-In practice, as most of the internet is running behind consumer-grade NAT, so a TURN configuration is necessary for successful connection. But `meetupstation` does not have a publicly available TURN server, but a successful [login](https://meetupstation.com/v1/api/login) will reveal one.  
+In practice, as most of the internet is running behind consumer-grade NAT, so a TURN configuration is necessary for successful connection. `meetupstation` does not have a publicly available TURN server, but a successful [login](https://meetupstation.com/v1/api/login) will reveal one.  
 Below is an example of a TURN configuration:  
 
 ```json

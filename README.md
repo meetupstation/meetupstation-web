@@ -33,7 +33,7 @@ Without signaling this is incomplete, though. Refer to [meetupstation-api](https
 
 ## What's up with the unconventional UI?
 
-The Edit it, close it, and the URL is updated to reflect the changes. Bookmark it or send it to a friend.  
+The settings icon shows the JSON editor. Edit it, close it, and the URL is updated to reflect the changes. Bookmark it or send to a friend.  
 
 The default settings specify the `signalServer` as an empty string, which means the same host as the front end. It can be customized, e.g. `"signalServer": "https://meetupstation.com"`.  
 
@@ -100,7 +100,8 @@ Alternatively, every participant can host as many rooms in the same browser tab.
 
 ## End-to-end encryption
 
-By default it is turned off, for now. Unless the UI is improved, open the settings, edit to something like `"e2eKey": "a"`. Upon closing the settings editor, a random key will be generated and stored as part of the URL.  
+By default it is on. To regenerate the key, refresh, or open the settings, edit to something like `"e2eKey": "a"`. Upon closing the settings editor, a random key will be generated and stored as part of the URL.  
+To turn off, edit to `"e2eKey": ""`.  
 Send the meeting URL to other participants over your favorite end to end encrypted chat application and enjoy.  
 
 > [!IMPORTANT]

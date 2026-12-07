@@ -20,43 +20,45 @@ const IV_LENGTH = 12;
 const GCM_TAG_LENGTH = 128;
 const AUDIO_HEADER_LENGTH = 1;
 
-const sendCounts = new Map<number, number>();
-
 function findNALUIndices(data: Uint8Array): number[] {
-    const result: number[] = [];
-    let start = 0;
-    let pos = 0;
-    const searchLength = data.length - 2;
+    const indices: number[] = [];
 
-    while (pos < searchLength) {
-        while (
-            pos < searchLength &&
-            !(data[pos] === 0 && data[pos + 1] === 0 && data[pos + 2] === 1)
+    let i = 0;
+
+    while (i + 3 <= data.length) {
+        let startCodeLength = 0;
+
+        // Check for 4-byte start code first.
+        if (i + 4 <= data.length &&
+            data[i] === 0 &&
+            data[i + 1] === 0 &&
+            data[i + 2] === 0 &&
+            data[i + 3] === 1) {
+            startCodeLength = 4;
+        }
+        // Check for 3-byte start code.
+        else if (data[i] === 0 &&
+                 data[i + 1] === 0 &&
+                 data[i + 2] === 1
         ) {
-            pos++;
+            startCodeLength = 3;
         }
 
-        if (pos >= searchLength) {
-            pos = data.length;
-        }
+        if (startCodeLength > 0) {
+            const naluHeaderIndex = i + startCodeLength;
 
-        let end = pos;
-        while (end > start && data[end - 1] === 0) {
-            end--;
-        }
-
-        if (start === 0) {
-            if (end !== start) {
-                throw new Error('H.264 frame contains leading data');
+            // A start code must be followed by a NALU header.
+            if (naluHeaderIndex < data.length) {
+                indices.push(naluHeaderIndex);
             }
-        } else {
-            result.push(start);
-        }
 
-        start = pos = pos + 3;
+            i = naluHeaderIndex + 1;
+        } else {
+            i++;
+        }
     }
 
-    return result;
+    return indices;
 }
 
 function getH264HeaderLength(data: Uint8Array): number | null {
@@ -65,19 +67,14 @@ function getH264HeaderLength(data: Uint8Array): number | null {
     for (const index of naluIndices) {
         const naluType = data[index] & 0x1f;
 
-        // IDR slice or non-IDR slice.
         if (naluType === 5 || naluType === 1) {
-            // Keep the NALU start code, NALU header and first slice byte clear.
             return index + 2;
         }
     }
 
-    // SPS/PPS-only frames have no slice payload to encrypt.
     return null;
 }
 
-// H.264 emulation-prevention bytes: insert 0x03 after two zeroes
-// when the next byte is in the range 0x00..0x03.
 function writeRbsp(input: Uint8Array): Uint8Array<ArrayBuffer> {
     let zeroCount = 0;
     const output: number[] = [];
@@ -105,7 +102,7 @@ function parseRbsp(input: Uint8Array): Uint8Array<ArrayBuffer> {
         if (zeroCount >= 2 &&
             byte === 3 &&
             index + 1 < input.length &&
-            input[index] <= 3) {
+            input[index + 1] <= 3) {
 
             zeroCount = 0;
             continue;
@@ -123,7 +120,7 @@ frame is RTCEncodedVideoFrame {
     return 'type' in frame;
 }
 
-function getHeaderLength(frame: RTCEncodedVideoFrame | RTCEncodedAudioFrame) {
+function getHeaderLength(frame: RTCEncodedVideoFrame | RTCEncodedAudioFrame): number | null {
     if (isVideoFrame(frame)) {
         const data = new Uint8Array(frame.data);
         return getH264HeaderLength(data);
@@ -132,31 +129,10 @@ function getHeaderLength(frame: RTCEncodedVideoFrame | RTCEncodedAudioFrame) {
     }
 }
 
-function makeIV(frame: RTCEncodedVideoFrame | RTCEncodedAudioFrame): Uint8Array<ArrayBuffer> {
-    const metadata = frame.getMetadata();
-    const ssrc = metadata.synchronizationSource;
-    const timestamp = metadata.rtpTimestamp;
-
-    if (ssrc === undefined || timestamp === undefined) {
-        throw new Error('Frame metadata is missing SSRC or RTP timestamp');
-    }
-
-    if (!sendCounts.has(ssrc)) {
-        sendCounts.set(ssrc, Math.floor(Math.random() * 0xffff));
-    }
-
-    const count = sendCounts.get(ssrc)!;
-    sendCounts.set(ssrc, count + 1);
-
-    const iv = new Uint8Array(IV_LENGTH);
-    const view = new DataView(iv.buffer);
-
-    view.setUint32(0, ssrc);
-    view.setUint32(4, timestamp);
-    view.setUint32(8, timestamp - (count % 0xffff));
-
-    return iv;
+function makeIV(): Uint8Array<ArrayBuffer> {
+    return crypto.getRandomValues(new Uint8Array(IV_LENGTH));
 }
+
 async function encryptFrame(
     frame: RTCEncodedVideoFrame | RTCEncodedAudioFrame,
     key: CryptoKey
@@ -169,7 +145,7 @@ async function encryptFrame(
 
     const header = data.subarray(0, headerLength);
     const payload = data.subarray(headerLength);
-    const iv = makeIV(frame);
+    const iv = makeIV();
 
     const ciphertext = new Uint8Array(
         await crypto.subtle.encrypt(

@@ -100,7 +100,7 @@ Alternatively, every participant can host as many rooms in the same browser tab.
 
 ## End-to-end encryption
 
-By default it is on. To regenerate the key, refresh, or open the settings, edit to something like `"e2eKey": "a"`. Upon closing the settings editor, a random key will be generated and stored as part of the URL.  
+By default it is on. To regenerate the key open the settings and edit to something like `"e2eKey": "a"`. Upon closing the settings editor, a random key will be generated and stored as part of the URL.  
 To turn off, edit to `"e2eKey": ""`.  
 Send the meeting URL to other participants over your favorite end to end encrypted chat application and enjoy.  
 

@@ -359,6 +359,27 @@ export function showDataRawControl(roomId: number) {
     dataInput.style.display = 'block';
 }
 
+export function showDataJoyControl(roomId: number) {
+    const divDataChannels = document.querySelectorAll<HTMLDivElement>('div.dataChannel');
+    const divDataChannel = [...divDataChannels].find(
+        (item) => {
+            return getComputedStyle(item).getPropertyValue('--vroomid').trim() === `${roomId}`;
+        })!;
+    const dataJoySticks = document.querySelectorAll<HTMLDivElement>('div.joystick');
+    const dataJoyStick = [...dataJoySticks].find(
+        (item) => {
+            return getComputedStyle(item).getPropertyValue('--vroomid').trim() === `${roomId}`;
+        })!;
+    const dataJoySticksStick = document.querySelectorAll<HTMLDivElement>('div.joystickStick');
+    const dataJoyStickStick = [...dataJoySticksStick].find(
+        (item) => {
+            return getComputedStyle(item).getPropertyValue('--vroomid').trim() === `${roomId}`;
+        })!;
+    divDataChannel.style.display = 'block';
+    dataJoyStick.style.display = 'block';
+    dataJoyStickStick.style.display = 'block';
+}
+
 export function roomSendDataRaw(
     roomId: number,
     message: string) {

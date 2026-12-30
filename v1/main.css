@@ -474,3 +474,27 @@ div.dataChannel input[type=text] {
     width: 11.4rem;
     font-size: 0.5rem;
 }
+
+div.joystick {
+    display: none;
+    width: 160px;
+    height: 160px;
+    background: #303030;
+    border: 3px solid #555;
+    border-radius: 50%;
+    position: relative;
+    touch-action: none;
+    user-select: none;
+}
+
+div.joystickStick {
+    display: none;
+    width: 58px;
+    height: 58px;
+    background: #aaa;
+    border-radius: 50%;
+    position: absolute;
+    left: 51px;
+    top: 51px;
+    box-shadow: 0 3px 10px #000;
+}

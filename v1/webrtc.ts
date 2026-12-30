@@ -126,6 +126,8 @@ export async function meet(
 
             if (storage.dataControlType === 1) {
                 pageElements.showDataRawControl(room.id);
+            } else if (storage.dataControlType === 2) {
+                pageElements.showDataJoyControl(room.id);
             }
         }
 

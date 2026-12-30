@@ -337,3 +337,49 @@ export async function mediaPlayVideo(
         setErrorMessage(roomId, message);
     }
 }
+
+export function showDataRawControl(roomId: number) {
+    const divDataChannels = document.querySelectorAll<HTMLDivElement>('div.dataChannel');
+    const divDataChannel = [...divDataChannels].find(
+        (item) => {
+            return getComputedStyle(item).getPropertyValue('--vroomid').trim() === `${roomId}`;
+        })!;
+    const dataTextAreas = document.querySelectorAll<HTMLTextAreaElement>('textarea.dataChannelRaw');
+    const dataTextArea = [...dataTextAreas].find(
+        (item) => {
+            return getComputedStyle(item).getPropertyValue('--vroomid').trim() === `${roomId}`;
+        })!;
+    const dataInputs = document.querySelectorAll<HTMLInputElement>('input.sendDataRaw');
+    const dataInput = [...dataInputs].find(
+        (item) => {
+            return getComputedStyle(item).getPropertyValue('--vroomid').trim() === `${roomId}`;
+        })!;
+    divDataChannel.style.display = 'block';
+    dataTextArea.style.display = 'block';
+    dataInput.style.display = 'block';
+}
+
+export function roomSendDataRaw(
+    roomId: number,
+    message: string) {
+    try {
+        const dataTextAreas = document.querySelectorAll<HTMLTextAreaElement>('textarea.dataChannelRaw');
+        const dataTextArea = [...dataTextAreas].find(
+            (item) => {
+                return getComputedStyle(item).getPropertyValue('--vroomid').trim() === `${roomId}`;
+            })!;
+
+        const lines = dataTextArea.value.split('\n');
+        if (lines[lines.length - 1] === '') {
+            lines.pop();
+        }
+        lines.push(...message.split('\n'));
+
+        dataTextArea.value = lines.slice(-100).join('\n');
+
+        dataTextArea.scrollTop = dataTextArea.scrollHeight;
+    } catch (error) {
+        const message = String(error);
+        setErrorMessage(roomId, message);
+    }
+}

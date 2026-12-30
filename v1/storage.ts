@@ -9,6 +9,7 @@ export class Storage {
         iceServers: [],
         iceTransportPolicy: 'all'
     };
+    dataControlType: 0 | 1 | 2 = 0;
     echoStreamsCount: number = 0;
     e2eKey: string = '';
     signalServer: string = '';
@@ -29,7 +30,7 @@ export class Storage {
 
 const parameterKey: string = 'storage';
 
-function encodeBase64Url(bytes: Uint8Array): string {
+export function encodeBase64Url(bytes: Uint8Array): string {
     let binary = '';
     for (const byte of bytes) {
         binary += String.fromCharCode(byte);
@@ -40,7 +41,7 @@ function encodeBase64Url(bytes: Uint8Array): string {
         .replace(/=+$/, '');
 }
 
-function decodeBase64Url(encoded: string): Uint8Array<ArrayBuffer> {
+export function decodeBase64Url(encoded: string): Uint8Array<ArrayBuffer> {
     const base64 = encoded.replaceAll('-', '+').replaceAll('_', '/');
     const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='));
     return Uint8Array.from(binary, (char) => char.charCodeAt(0));
@@ -127,6 +128,12 @@ export function loadSerialized(serialized: string): Storage {
                 }
             }
         }
+    }
+
+    if (parsed.dataControlType === 0 ||
+        parsed.dataControlType === 1 ||
+        parsed.dataControlType === 2) {
+        storage.dataControlType = parsed.dataControlType;
     }
 
     if (parsed.echoStreamsCount && typeof(parsed.echoStreamsCount) === 'number') {

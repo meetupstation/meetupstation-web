@@ -12,14 +12,14 @@
 <body>
     <header>
         <div class="textArea">
-            <textarea id="settings" rows="10" cols="28"></textarea>
+            <textarea id="settings"></textarea>
         </div>
         <div class="headerControls">
             <input type="checkbox" id="settingsToggle">
             <label for="settingsToggle"></label>
             <button id="newRoomButton"></button>
             <label for="newRoomButton"></label>
-            <input type='text' id='hostId' autofocus>
+            <input type="text" id="hostId" autofocus>
         </div>
     </header>
     <template id="room-template">
@@ -38,6 +38,10 @@
             <div class="peers">
             </div>
             <div class="media">
+            </div>
+            <div class="dataChannel">
+                <textarea class="dataChannelRaw" readonly></textarea>
+                <input type="text" class="sendDataRaw"></input>
             </div>
         </div>
     </template>

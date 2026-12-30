@@ -7,6 +7,7 @@ html {
     scroll-behavior: smooth;
     box-sizing: border-box;
 }
+
 *,
 *::before,
 *::after {
@@ -70,6 +71,7 @@ div.textArea {
 
 div.textArea textarea {
     width: 11.4rem;
+    height: 5rem;
     font-size: 0.5rem;
     margin-left: var(--universalMarginEdge);
     margin-right: var(--universalMarginEdge);
@@ -446,4 +448,29 @@ div.peerMedia button.videoPlayButton:disabled+label::before {
     height: 0;
     width: 0;
     display: none;
+}
+
+div.dataChannel {
+    display: none;
+}
+
+div.dataChannel textarea {
+    display: none;
+    width: 11.4rem;
+    height: 5rem;
+    font-size: 0.5rem;
+    margin-left: var(--universalMarginEdge);
+    margin-right: var(--universalMarginEdge);
+}
+
+div.dataChannel input[type=text] {
+    display: none;
+    box-sizing: content-box;
+    margin: var(--universalMargin);
+    padding: var(--universalMargin);
+    margin-left: var(--universalMarginEdge);
+    margin-right: var(--universalMarginEdge);
+    border: 0;
+    width: 11.4rem;
+    font-size: 0.5rem;
 }

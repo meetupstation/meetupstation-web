@@ -147,11 +147,45 @@ export async function roomToggleMic(
     }
 }
 
-document.getElementById('hostId')!.addEventListener('keydown', async function(event) {
-    if (event.key === 'Enter') {
+export async function roomSendDataRaw(
+    roomId: number,
+    message: string): Promise<void> {
+    try {
+        const room = rooms.get(`${roomId}`)!;
+        room.sendDataRaw(await room.encryptMessage(message), null);
+        pageElements.roomSendDataRaw(roomId, message);
+    } catch (error) {
+        const message = String(error);
+        pageElements.setErrorMessage(roomId, message);
+    }
+}
+
+// document.getElementById('hostId')!.addEventListener('keydown', async function(event) {
+//     if (event.key === 'Enter') {
+//         event.preventDefault();
+
+//         await newRoom(rooms);
+//     }
+// });
+
+document.addEventListener('keydown', async function(event) {
+    const target = event.target as HTMLInputElement;
+
+    if (target.id === 'hostId' && event.key === 'Enter') {
         event.preventDefault();
 
         await newRoom(rooms);
+        return;
+    }
+
+    if (target.className === 'sendDataRaw' && event.key === 'Enter') {
+        event.preventDefault();
+
+        const roomId = getComputedStyle(target).getPropertyValue('--vroomid').trim();
+        const roomIdNum = Number.parseInt(roomId);
+        await roomSendDataRaw(roomIdNum, target.value);
+        target.value = '';
+        return;
     }
 });
 

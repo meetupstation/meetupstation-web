@@ -1,4 +1,5 @@
 import * as signalling from './signalling.js';
+import * as storage from '../storage.js';
 
 
 export class EchoStream {
@@ -118,6 +119,7 @@ export class Peer {
     peerConnection: RTCPeerConnection;
     connectionId: number;
     workers: Worker[] = [];
+    dataChannel: RTCDataChannel | null = null;
 
     constructor(connectionId: number,
         peerConnection: RTCPeerConnection
@@ -142,6 +144,14 @@ export class Peer {
         for (const worker of this.workers) {
             worker.terminate();
         }
+    }
+
+    prepareDataChannel() {
+        this.dataChannel = this.peerConnection.createDataChannel('meetupstation', {
+            ordered: true,
+            negotiated: true,
+            id: 0
+        });
     }
 }
 
@@ -289,6 +299,56 @@ export class Room {
                 peer.attachE2EE(vt.receiver, 'decrypt', this.key);
             }
         }
+
+        peer.prepareDataChannel();
+    }
+
+    async encryptMessage(plainMessage: string): Promise<string> {
+        if (this.key === null) {
+            return plainMessage;
+        }
+        const encoder = new TextEncoder();
+
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+
+        const encrypted = await crypto.subtle.encrypt(
+            {
+                name: 'AES-GCM',
+                iv: iv
+            },
+            this.key,
+            encoder.encode(plainMessage)
+        );
+
+        const combined = new Uint8Array(
+            iv.length + encrypted.byteLength
+        );
+
+        combined.set(iv);
+        combined.set(new Uint8Array(encrypted), iv.length);
+
+        return storage.encodeBase64Url(combined);
+    }
+
+    async decryptMessage(encryptedMessage: string): Promise<string> {
+        if (this.key === null) {
+            return encryptedMessage;
+        }
+        const combined = storage.decodeBase64Url(encryptedMessage);
+
+        const iv = combined.slice(0, 12);
+        const encrypted = combined.slice(12);
+
+        const decrypted = await crypto.subtle.decrypt(
+            {
+                name: 'AES-GCM',
+                iv: iv
+            },
+            this.key,
+            encrypted
+        );
+
+        return new TextDecoder().decode(decrypted);
     }
 
     async setEchoTrack(remoteTrack: MediaStreamTrack,
@@ -544,8 +604,6 @@ export class Room {
         }
 
         if (this.signalling.remoteSessionDescription) {
-            // prepareDataChannel(room, peerConnection);
-
             const remoteSessionDescription = this.signalling.remoteSessionDescription;
             this.signalling.remoteSessionDescription = '';
 
@@ -585,6 +643,8 @@ export class Room {
 
                     mapKindCounter[transceiver.receiver.track.kind]++;
                 }
+
+                peer.prepareDataChannel();
 
                 const answerDescription = await peer.peerConnection.createAnswer();
                 await peer.peerConnection.setLocalDescription(answerDescription);
@@ -645,6 +705,17 @@ export class Room {
                 for (const candidate of remoteCandidates) {
                     await peer.peerConnection.addIceCandidate(JSON.parse(atob(candidate)));
                 }
+            }
+        }
+    }
+
+    sendDataRaw(message: string, messageEvent: MessageEvent | null): void {
+        for (const [_, peer] of this.peers) {
+            if (messageEvent?.target === peer.dataChannel) {
+                continue;
+            }
+            if (peer.dataChannel?.readyState === 'open') {
+                peer.dataChannel?.send(message);
             }
         }
     }

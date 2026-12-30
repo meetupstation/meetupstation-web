@@ -119,6 +119,14 @@ export async function meet(
             if (room.micTrack) {
                 await room.setMicTrack(room.micTrack);
             }
+
+            peer.dataChannel!.onmessage = async (messageEvent) => {
+                await onDataMessage(room.id, rooms, messageEvent);
+            };
+
+            if (storage.dataControlType === 1) {
+                pageElements.showDataRawControl(room.id);
+            }
         }
 
         if (room.interruptMeet) {
@@ -263,4 +271,14 @@ export function closePeer(roomId: number,
     pageElements.closePeer(roomId, peerConnectionId);
     peerConnection.close();
     room.peers.delete(peerConnectionId);
+}
+
+export async function onDataMessage(roomId: number,
+    rooms: Map<string, webrtcElements.Room>,
+    messageEvent: MessageEvent): Promise<void> {
+
+    const room = rooms.get(`${roomId}`)!;
+
+    pageElements.roomSendDataRaw(roomId, await room.decryptMessage(messageEvent.data));
+    room.sendDataRaw(messageEvent.data, messageEvent);
 }

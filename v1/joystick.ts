@@ -94,6 +94,8 @@ function moveJoystick(
         command = horizontal
             ? (dx < 0 ? 'backward,left' : 'backward,right')
             : 'backward';
+    } else if (horizontal) {
+        command = dx < 0 ? 'left' : 'right';
     }
 
     sendJoystickCommand(roomId, command, state);
